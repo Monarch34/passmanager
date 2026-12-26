@@ -1,0 +1,28 @@
+PassManager includes work by others. The licence texts of the first two are inside the apps.
+
+Inter
+    Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+    SIL Open Font License 1.1. Regular, Medium, SemiBold and Bold, reduced to the scripts the
+    apps show, with hinting removed.
+
+Material Icons
+    Copyright Google LLC. Apache License 2.0. The outlines of 46 icons.
+
+Simple Icons (https://simpleicons.org)
+    CC0 1.0 Universal. The outlines and colours of 493 brand logos.
+
+Wikimedia Commons (https://commons.wikimedia.org)
+    Public domain, as marked there. The emblems of 18 brands.
+
+Emblems from the companies' own files
+    Copyright of each company or public body; no licence is claimed. The emblems of 49 brands,
+    redrawn in one colour.
+
+Libraries
+    AndroidX, Jetpack Compose, CameraX, Compose Multiplatform, Kotlin and kotlinx libraries, ZXing:
+    Apache License 2.0. Skia, in the desktop app: BSD 3-Clause. The desktop app carries an OpenJDK
+    runtime: GPL version 2 with the Classpath Exception.
+
+The logos are trademarks of their owners. Showing one next to an entry says which service the entry is
+for; it does not mean the owner endorses PassManager. The MIT licence does not cover them, nor the
+fonts, icons and libraries above. An owner who wants a logo removed can open an issue.
