@@ -1,0 +1,206 @@
+{
+  "messages": [
+    {
+      "name": "hello_default",
+      "kind": 1,
+      "json": "{\"type\":\"hello\"}",
+      "hex": "017b2274797065223a2268656c6c6f227d"
+    },
+    {
+      "name": "hello_resume_and_caps",
+      "kind": 1,
+      "json": "{\"type\":\"hello\",\"resume\":\"abc123\",\"caps\":[\"v2\"]}",
+      "hex": "017b2274797065223a2268656c6c6f222c22726573756d65223a22616263313233222c2263617073223a5b227632225d7d"
+    },
+    {
+      "name": "hello_name",
+      "kind": 1,
+      "json": "{\"type\":\"hello\",\"name\":\"Galaxy A57\"}",
+      "hex": "017b2274797065223a2268656c6c6f222c226e616d65223a2247616c61787920413537227d"
+    },
+    {
+      "name": "hello_ack_verify_default",
+      "kind": 1,
+      "json": "{\"type\":\"hello_ack\",\"verify\":true}",
+      "hex": "017b2274797065223a2268656c6c6f5f61636b222c22766572696679223a747275657d"
+    },
+    {
+      "name": "hello_ack_resume_custom",
+      "kind": 1,
+      "json": "{\"type\":\"hello_ack\",\"verify\":false,\"heartbeatSec\":15,\"pageBytes\":16384}",
+      "hex": "017b2274797065223a2268656c6c6f5f61636b222c22766572696679223a66616c73652c22686561727462656174536563223a31352c22706167654279746573223a31363338347d"
+    },
+    {
+      "name": "verify",
+      "kind": 1,
+      "json": "{\"type\":\"verify\",\"code\":\"274913\"}",
+      "hex": "017b2274797065223a22766572696679222c22636f6465223a22323734393133227d"
+    },
+    {
+      "name": "verify_result_ok",
+      "kind": 1,
+      "json": "{\"type\":\"verify_result\",\"ok\":true,\"attemptsLeft\":2}",
+      "hex": "017b2274797065223a227665726966795f726573756c74222c226f6b223a747275652c22617474656d7074734c656674223a327d"
+    },
+    {
+      "name": "verify_result_fail",
+      "kind": 1,
+      "json": "{\"type\":\"verify_result\",\"ok\":false,\"attemptsLeft\":1}",
+      "hex": "017b2274797065223a227665726966795f726573756c74222c226f6b223a66616c73652c22617474656d7074734c656674223a317d"
+    },
+    {
+      "name": "confirmed",
+      "kind": 1,
+      "json": "{\"type\":\"confirmed\"}",
+      "hex": "017b2274797065223a22636f6e6669726d6564227d"
+    },
+    {
+      "name": "session_ready",
+      "kind": 1,
+      "json": "{\"type\":\"ready\",\"resume\":\"res_token_01\",\"idleSec\":600}",
+      "hex": "017b2274797065223a227265616479222c22726573756d65223a227265735f746f6b656e5f3031222c2269646c65536563223a3630307d"
+    },
+    {
+      "name": "list_items",
+      "kind": 1,
+      "json": "{\"type\":\"list\"}",
+      "hex": "017b2274797065223a226c697374227d"
+    },
+    {
+      "name": "item_page_empty",
+      "kind": 1,
+      "json": "{\"type\":\"page\",\"seq\":0,\"last\":true,\"items\":[]}",
+      "hex": "017b2274797065223a2270616765222c22736571223a302c226c617374223a747275652c226974656d73223a5b5d7d"
+    },
+    {
+      "name": "item_page_entries",
+      "kind": 1,
+      "json": "{\"type\":\"page\",\"seq\":0,\"last\":true,\"items\":[{\"id\":\"id-1\",\"title\":\"GitHub\",\"username\":\"ayse\",\"url\":\"https://github.com\"},{\"id\":\"id-2\",\"title\":\"Demo Bank\",\"category\":\"bank\"}]}",
+      "hex": "017b2274797065223a2270616765222c22736571223a302c226c617374223a747275652c226974656d73223a5b7b226964223a2269642d31222c227469746c65223a22476974487562222c22757365726e616d65223a2261797365222c2275726c223a2268747470733a2f2f6769746875622e636f6d227d2c7b226964223a2269642d32222c227469746c65223a2244656d6f2042616e6b222c2263617465676f7279223a2262616e6b227d5d7d"
+    },
+    {
+      "name": "get_password",
+      "kind": 1,
+      "json": "{\"type\":\"get\",\"req\":1,\"id\":\"id-1\"}",
+      "hex": "017b2274797065223a22676574222c22726571223a312c226964223a2269642d31227d"
+    },
+    {
+      "name": "denied_user",
+      "kind": 1,
+      "json": "{\"type\":\"denied\",\"req\":1,\"code\":\"user\"}",
+      "hex": "017b2274797065223a2264656e696564222c22726571223a312c22636f6465223a2275736572227d"
+    },
+    {
+      "name": "denied_rate_limited",
+      "kind": 1,
+      "json": "{\"type\":\"denied\",\"req\":2,\"code\":\"rate_limited\"}",
+      "hex": "017b2274797065223a2264656e696564222c22726571223a322c22636f6465223a22726174655f6c696d69746564227d"
+    },
+    {
+      "name": "ping",
+      "kind": 1,
+      "json": "{\"type\":\"ping\"}",
+      "hex": "017b2274797065223a2270696e67227d"
+    },
+    {
+      "name": "pong",
+      "kind": 1,
+      "json": "{\"type\":\"pong\"}",
+      "hex": "017b2274797065223a22706f6e67227d"
+    },
+    {
+      "name": "locked",
+      "kind": 1,
+      "json": "{\"type\":\"locked\"}",
+      "hex": "017b2274797065223a226c6f636b6564227d"
+    },
+    {
+      "name": "bye_idle",
+      "kind": 1,
+      "json": "{\"type\":\"bye\",\"reason\":\"idle\"}",
+      "hex": "017b2274797065223a22627965222c22726561736f6e223a2269646c65227d"
+    },
+    {
+      "name": "error_unsupported",
+      "kind": 1,
+      "json": "{\"type\":\"error\",\"code\":\"unsupported\"}",
+      "hex": "017b2274797065223a226572726f72222c22636f6465223a22756e737570706f72746564227d"
+    },
+    {
+      "name": "hello_caps_entry",
+      "kind": 1,
+      "json": "{\"type\":\"hello\",\"caps\":[\"entry\"]}",
+      "hex": "017b2274797065223a2268656c6c6f222c2263617073223a5b22656e747279225d7d"
+    },
+    {
+      "name": "hello_ack_caps_entry",
+      "kind": 1,
+      "json": "{\"type\":\"hello_ack\",\"verify\":true,\"heartbeatSec\":10,\"caps\":[\"entry\"]}",
+      "hex": "017b2274797065223a2268656c6c6f5f61636b222c22766572696679223a747275652c22686561727462656174536563223a31302c2263617073223a5b22656e747279225d7d"
+    },
+    {
+      "name": "item_page_without_password",
+      "kind": 1,
+      "json": "{\"type\":\"page\",\"seq\":0,\"last\":true,\"items\":[{\"id\":\"id-3\",\"title\":\"Personal Visa\",\"category\":\"card\",\"hasPassword\":false}]}",
+      "hex": "017b2274797065223a2270616765222c22736571223a302c226c617374223a747275652c226974656d73223a5b7b226964223a2269642d33222c227469746c65223a22506572736f6e616c2056697361222c2263617465676f7279223a2263617264222c2268617350617373776f7264223a66616c73657d5d7d"
+    },
+    {
+      "name": "get_entry",
+      "kind": 1,
+      "json": "{\"type\":\"get_entry\",\"req\":3,\"id\":\"id-3\"}",
+      "hex": "017b2274797065223a226765745f656e747279222c22726571223a332c226964223a2269642d33227d"
+    },
+    {
+      "name": "entry_coming",
+      "kind": 1,
+      "json": "{\"type\":\"entry\",\"req\":3,\"bytes\":25,\"previousPasswords\":1,\"attachments\":2}",
+      "hex": "017b2274797065223a22656e747279222c22726571223a332c226279746573223a32352c2270726576696f757350617373776f726473223a312c226174746163686d656e7473223a327d"
+    },
+    {
+      "name": "denied_too_large",
+      "kind": 1,
+      "json": "{\"type\":\"denied\",\"req\":3,\"code\":\"too_large\"}",
+      "hex": "017b2274797065223a2264656e696564222c22726571223a332c22636f6465223a22746f6f5f6c61726765227d"
+    }
+  ],
+  "secretFrames": [
+    {
+      "name": "secret_ascii",
+      "kind": 2,
+      "req": 1,
+      "passwordUtf8": "hunter2",
+      "passwordHex": "68756e74657232",
+      "hex": "020000000168756e74657232"
+    },
+    {
+      "name": "secret_utf8",
+      "kind": 2,
+      "req": 16909060,
+      "passwordUtf8": "p@ss wörd",
+      "passwordHex": "704073732077c3b67264",
+      "hex": "0201020304704073732077c3b67264"
+    }
+  ],
+  "entries": [
+    {
+      "name": "username_and_password",
+      "req": 3,
+      "fields": [
+        {
+          "code": 1,
+          "utf8": "ayşe"
+        },
+        {
+          "code": 2,
+          "utf8": "p@ss wörd"
+        }
+      ],
+      "bodyHex": "01000000056179c59f65020000000a704073732077c3b67264",
+      "cutAt": 12,
+      "partHexes": [
+        "030000000301000000056179c59f650200",
+        "030000000300000a704073732077c3b67264"
+      ]
+    }
+  ]
+}

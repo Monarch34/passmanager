@@ -1,0 +1,195 @@
+{
+  "valid": [
+    {
+      "name": "canonical_ipv4",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "canonical": true,
+      "expected": {
+        "v": 2,
+        "ips": ["192.168.1.20"],
+        "port": 48792,
+        "spk": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+        "spkHex": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66",
+        "name": "workstation",
+        "exp": 1800000300
+      }
+    },
+    {
+      "name": "multi_ip_v4_and_v6",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"10.0.0.5\",\"fd12:3456::1\",\"fe80::1\"],\"port\":1024,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"lab-box\",\"exp\":1800000100}",
+      "canonical": true,
+      "expected": {
+        "v": 2,
+        "ips": ["10.0.0.5", "fd12:3456::1", "fe80::1"],
+        "port": 1024,
+        "spk": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+        "spkHex": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66",
+        "name": "lab-box",
+        "exp": 1800000100
+      }
+    },
+    {
+      "name": "clock_skew_past_boundary",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"172.16.0.10\"],\"port\":65535,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"desk\",\"exp\":1799999880}",
+      "canonical": true,
+      "expected": {
+        "v": 2,
+        "ips": ["172.16.0.10"],
+        "port": 65535,
+        "spk": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+        "spkHex": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66",
+        "name": "desk",
+        "exp": 1799999880
+      }
+    },
+    {
+      "name": "clock_skew_future_boundary",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"169.254.1.5\"],\"port\":50000,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"desk\",\"exp\":1800000420}",
+      "canonical": true,
+      "expected": {
+        "v": 2,
+        "ips": ["169.254.1.5"],
+        "port": 50000,
+        "spk": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+        "spkHex": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66",
+        "name": "desk",
+        "exp": 1800000420
+      }
+    },
+    {
+      "name": "unknown_field_ignored",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300,\"extra\":true}",
+      "canonical": false,
+      "expected": {
+        "v": 2,
+        "ips": ["192.168.1.20"],
+        "port": 48792,
+        "spk": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+        "spkHex": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66",
+        "name": "workstation",
+        "exp": 1800000300
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "wrong_version_v1",
+      "now": 1800000000,
+      "text": "{\"v\":1,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "WrongVersion"
+    },
+    {
+      "name": "wrong_version_v3",
+      "now": 1800000000,
+      "text": "{\"v\":3,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "WrongVersion"
+    },
+    {
+      "name": "no_addresses",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "NoAddress"
+    },
+    {
+      "name": "too_many_addresses",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"10.0.0.1\",\"10.0.0.2\",\"10.0.0.3\",\"10.0.0.4\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "NoAddress"
+    },
+    {
+      "name": "public_ipv4",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"8.8.8.8\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "NotPrivateAddress"
+    },
+    {
+      "name": "loopback_ipv4",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"127.0.0.1\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "NotPrivateAddress"
+    },
+    {
+      "name": "hostname_not_literal",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"desktop.local\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "NotPrivateAddress"
+    },
+    {
+      "name": "port_too_low",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":1023,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "BadPort"
+    },
+    {
+      "name": "port_too_high",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":65536,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "BadPort"
+    },
+    {
+      "name": "bad_key_short",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"AAAA\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "BadKey"
+    },
+    {
+      "name": "bad_key_padded",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y=\",\"name\":\"workstation\",\"exp\":1800000300}",
+      "fault": "BadKey"
+    },
+    {
+      "name": "bad_name_empty",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"\",\"exp\":1800000300}",
+      "fault": "BadName"
+    },
+    {
+      "name": "bad_name_too_long",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"exp\":1800000300}",
+      "fault": "BadName"
+    },
+    {
+      "name": "bad_name_control_char",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"desk\\u0007top\",\"exp\":1800000300}",
+      "fault": "BadName"
+    },
+    {
+      "name": "expired",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1799999879}",
+      "fault": "Expired"
+    },
+    {
+      "name": "too_far_ahead",
+      "now": 1800000000,
+      "text": "{\"v\":2,\"ips\":[\"192.168.1.20\"],\"port\":48792,\"spk\":\"2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y\",\"name\":\"workstation\",\"exp\":1800000421}",
+      "fault": "TooFarAhead"
+    },
+    {
+      "name": "empty_text",
+      "now": 1800000000,
+      "text": "",
+      "fault": null
+    },
+    {
+      "name": "not_json",
+      "now": 1800000000,
+      "text": "not json",
+      "fault": null
+    },
+    {
+      "name": "missing_fields",
+      "now": 1800000000,
+      "text": "{}",
+      "fault": null
+    }
+  ]
+}

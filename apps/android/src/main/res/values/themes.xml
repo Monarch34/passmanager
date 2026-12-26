@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      A no-action-bar theme that carries one thing only: the colour of the window before the
+      first Compose frame. Everything else the application looks like is decided in Compose, and
+      an XML theme with its own palette would be a second source of truth that shows itself only
+      in the split second nobody reviews.
+
+      That split second is worth the four lines. Without them the window starts on the platform
+      default — white — so opening a password manager at night begins with a full-screen flash,
+      and the system bars are given a colour the edge-to-edge window then has to fight.
+
+      The launch animation is the system's, not the window's: it draws the application's icon on
+      `windowSplashScreenBackground` and only then hands over. Left unset that background is the
+      platform's, which is white, so the dark-canvas work above would be undone by the frame
+      before it. The icon is the same adaptive icon the launcher shows, and the plate is
+      night-independent, so the splash is the same lockup as the home screen.
+    -->
+    <style name="Theme.PassManager" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background_light</item>
+        <item name="android:colorBackground">@color/window_background_light</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background_light</item>
+    </style>
+</resources>

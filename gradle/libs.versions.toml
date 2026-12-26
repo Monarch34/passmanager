@@ -1,0 +1,181 @@
+# One catalog for the whole build. There is exactly one Gradle build here and exactly one
+# place a version is written down.
+#
+# The core four are not independently chosen. Two published constraints bound them:
+#
+#   Kotlin 2.4.10 supports Gradle 7.6.3-9.5.0
+#   AGP 9.1.1     requires Gradle 9.3.1+
+#   => Gradle 9.3.1 through 9.5.0. This file takes the top of that range.
+#
+# An earlier version of this comment claimed the result was "the only point" satisfying both
+# ends, which it is not — it is a range — and quoted a supported AGP ceiling of 9.1.0 while
+# the line below pins 9.1.1, so the comment excluded the version it was justifying. Neither
+# error changed a single resolved artifact, and both are the kind of thing a reader would
+# reasonably have trusted. What is actually load-bearing is verified rather than asserted:
+# every push builds and tests this combination on Linux and on macOS.
+#
+# Newer things exist (Gradle 9.7.1, AGP 9.3.2) and are deliberately not used: they fall
+# outside the Kotlin Multiplatform plugin's tested envelope, and "probably fine" is not a
+# property worth having in the build of a password manager.
+
+[versions]
+# The product's own version, and the only place it is written down. Three applications and a
+# framework ship under it; `tools/ci/assert-one-version.sh` checks the two places that cannot
+# read this file — the Kotlin constant iOS reads, and the Xcode project — still agree with it.
+appVersion = "2.4.0"
+
+kotlin = "2.4.10"
+agp = "9.1.1"
+
+# Android. compileSdk 37 is Android 17, which AGP 9.1.1 supports. minSdk 31 is Android 12
+# (ADR-0011): the first version that hides other applications' overlays, requires an unlocked
+# device for the biometric key, and lets a PDF be previewed from memory alone.
+compileSdk = "37"
+targetSdk = "37"
+minSdk = "31"
+
+# One JDK for compiling and one bytecode level, both 17. Google's Android-KMP guidance
+# suggests a 21 toolchain, and that is the eventual move, but 21 compiles to Java 21
+# bytecode by default and then Android needs a jvmTarget override to be dexable. Two knobs
+# that must agree is a way to be wrong; 17 is AGP's own minimum and default, is on both CI
+# images and every development machine here, and needs no override at all.
+jvmToolchain = "17"
+
+# Provisions the toolchain JDK on a machine that does not already have it, so a fresh
+# checkout builds without anyone editing JAVA_HOME.
+foojay = "1.0.0"
+
+# The vault body's encoding. Bundled with the Kotlin plugin (the plugin version IS the
+# Kotlin version); only the runtime library is versioned separately.
+kotlinxSerialization = "1.9.0"
+
+# Android UI. Stable releases only, and taken from Google's Maven metadata rather than
+# guessed: a version that does not exist fails at resolution, and one that exists but is an
+# alpha fails later and less clearly.
+composeBom = "2026.09.00"
+activityCompose = "1.13.0"
+lifecycle = "2.11.0"
+coreKtx = "1.19.0"
+
+# The last STABLE release. The line has been in alpha since, and the component that stands
+# between a stolen phone and a vault is the wrong place to take a pre-release: an alpha may
+# change its behaviour, and this one's behaviour is the security property.
+biometric = "1.1.0"
+
+# Pinned explicitly, and not because anything here uses Fragment directly. androidx.biometric
+# 1.1.0 brings fragment 1.2.5 with it, whose FragmentActivity still rejects any request code
+# that does not fit in 16 bits — while the Activity Result API generates 32-bit ones. The
+# result is a crash the moment a file picker is launched from a FragmentActivity, which is
+# what this application became in order to show a biometric prompt at all.
+fragment = "1.9.0"
+
+# Already on the classpath — Compose's runtime is built on it — and named here anyway,
+# because the attachment viewer calls it directly. A module should compile against what it
+# imports, not against whatever happened to arrive through somebody else's graph. The
+# version is the one Compose 2026.09.00 already resolves to, so naming it moves nothing.
+coroutines = "1.9.0"
+
+# Compose Multiplatform, for the desktop application only. The compiler plugin still comes
+# with the Kotlin release (`kotlin-compose` below); this is the runtime and the packaging
+# plugin. 1.12.0 is the current stable line and the first one built against Kotlin 2.4.
+composeMultiplatform = "1.12.0"
+# Material 3 for Compose Multiplatform ships on its own train since 1.8. This is the release
+# the 1.12.0 plugin's (now deprecated) `compose.material3` accessor resolved to, named here
+# because the plugin asks for the dependency to be spelled out.
+composeMaterial3 = "1.9.0"
+
+# QR codes for the desktop link, both ways: the desktop draws one, the phone reads one. ZXing's
+# `core` is pure Java, Apache-licensed, makes no network call and has no transitive dependency,
+# which is why it is here and ML Kit (closed source, reports usage to Google, needs Play
+# services) is not. The same artifact serves Android, so the two ends cannot disagree on what
+# a QR contains.
+zxing = "3.5.4"
+
+# The phone's camera, for reading that QR and nothing else. CameraX rather than the platform's
+# camera2 directly: the session, rotation and lifecycle handling it replaces is several
+# hundred lines that differ by manufacturer, and a scanner that fails on one vendor's phone is
+# a pairing feature that does not exist there. Four artifacts and no more: `core`, the
+# `camera2` implementation behind it, `lifecycle` to bind it to the screen, and `compose` for
+# the viewfinder. Deliberately NOT `camera-view` — it drags in `camera-video` and AppCompat —
+# and NOT `camera-mlkit-vision`: decoding is ZXing's, offline, above. CameraX declares no
+# permission of its own; CAMERA is this application's, and CI checks the merged set.
+cameraX = "1.6.2"
+
+# Test-only, and only for the phone. It runs Android's own view system on the build machine's
+# JVM, which is the one way to draw a Compose screen — and so to prove that every pairing
+# screen composes and paints in both themes — without a device or an emulator in CI. The
+# desktop needs nothing of the kind because Compose for Desktop renders off-screen by itself.
+# Nothing here reaches an APK.
+robolectric = "4.17"
+# AndroidX instrumentation tests (ADR-0008 §3): runner, core and JUnit4 bridge.
+androidxTest = "1.7.0"
+androidxTestExtJunit = "1.3.0"
+# Compose UI Test brings Espresso 3.5.0, which calls a method API 35+ removed; 3.7.0 does not.
+androidxTestEspresso = "3.7.0"
+# System windows (permission dialogs) in instrumented device tests (ADR-0008 §3).
+androidxTestUiautomator = "2.4.1"
+
+[libraries]
+# Dependencies arrive with the code that needs them, so this never lists something nothing
+# imports.
+#
+# JSON rather than a hand-rolled binary body, and rather than CBOR. The body sits inside an
+# authentication tag, so a parser is safe there; what matters is that the encoding is stable
+# forever and identical on three platforms. kotlinx-serialization emits members in
+# declaration order deterministically, which is exactly the property Foundation's
+# `.sortedKeys` failed to provide when its collation changed between Xcode releases. CBOR
+# would encode straight to bytes and avoid an intermediate string, but its kotlinx
+# implementation is still marked experimental, and an on-disk format for a password manager
+# is the wrong place to depend on output that may be allowed to change.
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinxSerialization" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+
+# One bill of materials decides every Compose artifact's version, so the UI, the graphics
+# layer and Material cannot drift apart into a combination nobody has tested.
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+# Compose UI tests (ADR-0008): find, tap, type and wait for idle; manifest is debug-only.
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+androidx-fragment = { module = "androidx.fragment:fragment-ktx", version.ref = "fragment" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+# The desktop's main thread is the AWT event thread, and this is the dispatcher that names it.
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+# The desktop's Material 3. Distinct from `compose-material3` above, which is the AndroidX
+# artifact the phone takes from its BOM.
+jetbrains-compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "cameraX" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cameraX" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "cameraX" }
+androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "cameraX" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTest" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTest" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidxTestEspresso" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidxTestUiautomator" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+# The KMP-specific Android plugin. From AGP 9.0 the Kotlin Multiplatform plugin is no
+# longer compatible with `com.android.library` in the same module, so a shared module uses
+# this one and configures Android inside `kotlin { android { } }`.
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+# Versioned by `kotlin`, not independently: the compiler plugin and the compiler are one
+# release, and a mismatch fails at compile time rather than at runtime.
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+# Versioned by `kotlin` for the same reason as serialization: from Kotlin 2.0 the Compose
+# compiler ships with the compiler itself, so the two cannot be chosen independently.
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+# Compose Multiplatform's Gradle plugin: the desktop runtime accessors (`compose.desktop.currentOs`)
+# and the jpackage-based `nativeDistributions` block that produces the RPM, DEB and MSI.
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }

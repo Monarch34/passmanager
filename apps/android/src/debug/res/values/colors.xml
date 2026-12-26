@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      A debug build installs beside the live application (ADR-0007), so a phone may
+      show two shields on one home screen and the label is the only thing telling them apart.
+      A different plate makes it a glance instead of a read.
+
+      Amber, not any colour: the shield art is fixed light-scheme colour and has to stay legible
+      on whatever is behind it. On this plate the two teals measure 4.09:1 and 5.50:1, which is
+      the mint's 4.04:1 and 5.43:1 or slightly better. `ColourTokenTest` checks that too — a
+      debug icon nobody can read is still a debug icon nobody can read.
+    -->
+    <color name="ic_launcher_primary_container">#FFFEF3C7</color>
+</resources>

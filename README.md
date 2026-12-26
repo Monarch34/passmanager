@@ -52,7 +52,8 @@ Download the files from [Releases](../../releases/latest).
 sudo dnf install ./passmanager-desktop-*.rpm
 ```
 
-Then open **PassManager** from the applications menu. There is no Windows, macOS or Debian version yet.
+Then open **PassManager** from the applications menu. For Debian and Ubuntu you can [build the package yourself](#build-it-yourself); there is no Windows or
+macOS version yet.
 
 ### Updating
 
@@ -70,9 +71,29 @@ Install the new file over the old version. Your vault stays as it is.
 Open an [issue](../../issues). Never put a password or a backup file in one. If you have found a security
 problem, please [report it privately](../../security/advisories/new) instead.
 
-This repository holds the releases and the guides. The source code is not here.
+## Build it yourself
+
+You need the Android SDK, for the desktop app too, because Gradle configures every module at once. Set
+`ANDROID_HOME`, or write `sdk.dir=…` in `local.properties`. Gradle downloads JDK 17 if it is missing.
+
+```bash
+./gradlew :apps:android:assembleDebug    # a test app that installs beside the real one
+./gradlew :apps:android:assembleRelease  # the real one, unsigned: sign it with your own key
+./gradlew :apps:desktop:run              # start the desktop app
+./gradlew :apps:desktop:packageRpm       # or packageDeb
+```
+
+| Folder | What is in it |
+|---|---|
+| `core/` | The vault, the cryptography, the link and the design, in Kotlin shared by every app |
+| `apps/android`, `apps/desktop` | The two apps, in Compose |
+| `ios/` | An iOS app in SwiftUI, not released |
+| `fixtures/` | Vault files and messages the tests check every version against |
+
+An app you signed yourself cannot update one from Releases, because Android accepts updates only from the
+same key. Export a backup first and restore it afterwards.
 
 ## Licence
 
-The apps are released under the [MIT licence](LICENSE). The fonts, icons, logos and libraries in them come
+The code and the apps are under the [MIT licence](LICENSE). The fonts, icons, logos and libraries in them come
 from others and are listed in [NOTICE](NOTICE).

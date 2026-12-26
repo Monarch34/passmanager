@@ -1,0 +1,80 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "category": "login",
+      "createdAt": 1700000000000,
+      "updatedAt": 1700000001000,
+      "title": "Example Mail",
+      "notes": "Recovery email for fixture",
+      "username": "alice@example.com",
+      "address": "https://mail.example.com",
+      "password": "correct-horse-battery-staple"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "category": "card",
+      "createdAt": 1700000002000,
+      "updatedAt": 1700000003000,
+      "title": "Example Visa",
+      "notes": "Test card only",
+      "cardholderName": "Alice Example",
+      "cardNumber": "4111111111111111",
+      "cardCvc": "123",
+      "cardExpiry": "12/29",
+      "colour": 2,
+      "linkedApps": ["Example Store", "Example Cloud"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "category": "bank",
+      "createdAt": 1700000004000,
+      "updatedAt": 1700000005000,
+      "title": "Example Bank",
+      "notes": "Checking account",
+      "bankName": "Example Bank",
+      "accountNumber": "TR000000000000000000000001",
+      "password": "bank-pass-2",
+      "previousPasswords": ["bank-pass-1"],
+      "cardIds": ["00000000-0000-4000-8000-000000000002"]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "category": "note",
+      "createdAt": 1700000006000,
+      "updatedAt": 1700000007000,
+      "title": "Wi-Fi Notes",
+      "notes": "Guest network passphrase and router setup"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "category": "identity",
+      "createdAt": 1700000008000,
+      "updatedAt": 1700000009000,
+      "title": "Alice Identity",
+      "notes": "Personal contact card",
+      "firstName": "Alice",
+      "lastName": "Example",
+      "email": "alice@example.com",
+      "phone": "+1-555-0100",
+      "address": "123 Example Street",
+      "company": "Example Corp"
+    }
+  ],
+  "deletions": [
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "deletedAt": 1700000010000
+    }
+  ],
+  "attachments": [
+    {
+      "itemId": "00000000-0000-4000-8000-000000000004",
+      "filename": "note.txt",
+      "mimeType": "text/plain",
+      "size": 64,
+      "createdAt": 1700000011000,
+      "sha256": "7a57c693b9982e74cf78582b3167c5091615b34317998a74eec88f88f3f2ac29"
+    }
+  ]
+}

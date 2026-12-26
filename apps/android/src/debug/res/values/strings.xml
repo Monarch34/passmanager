@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Installs beside the live application (ADR-0007); the label tells the two apart. -->
+    <string name="app_name">PassManager dev</string>
+</resources>

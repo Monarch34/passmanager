@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No compatibility packages and no inline suggestions: the one browser asks as an application does.
+
+  The activity is what Android's own page about the service opens: the launcher's name for this
+  application, which begins at the lock screen. In full, because Android puts no package before it.
+-->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.passmanager.MainActivity" />

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      XML cannot read a Kotlin constant, so every value below is a hand-kept copy of a token in
+      :core:design. Change the token first, then mirror it here — `ColourTokenTest` compares the
+      two and fails the build on a drift, because the symptom is otherwise a seam: a flash of
+      the wrong canvas at cold start, or a launcher icon whose plate no longer matches the
+      shield in the application.
+    -->
+
+    <!-- The window until Compose paints: Palette.LIGHT_BACKGROUND / Palette.DARK_BACKGROUND.
+         Both live here rather than in values-night/, because themes.xml picks one per
+         configuration and having the pair side by side is how a person checks them. -->
+    <color name="window_background_light">#FFF7F7F8</color>
+    <color name="window_background_dark">#FF0F1011</color>
+
+    <!-- Autofill's row, which the system draws over the browser: Palette.LIGHT_SURFACE and
+         LIGHT_ON_SURFACE, and in values-night DARK_SURFACE_CONTAINER_HIGH and DARK_ON_SURFACE. -->
+    <color name="autofill_row_surface">#FFFFFFFF</color>
+    <color name="autofill_row_text">#FF16181B</color>
+
+    <!-- The plate the mark sits on: Palette.LIGHT_PRIMARY_CONTAINER, in both themes.
+         Night-independent on purpose. The launcher draws the adaptive icon in its own context
+         and a store listing is one asset, so a night-varying plate would make the same
+         application look different from device to device. It is also not cosmetic: the shield
+         art is fixed light-scheme colour, and on the dark scheme's own primaryContainer the
+         outer shield measured 1.22:1 against its backdrop — the mark disappeared. Against this
+         mint the same two teals measure 4.04:1 and 5.43:1. -->
+    <color name="ic_launcher_primary_container">#FFD7F8F4</color>
+
+    <!-- The same mint, for the mark drawn inside the application. Two names for one colour,
+         because only one of them may be overridden: a debug build repaints its launcher icon so
+         that two shields on one home screen can be told apart, and the screen inside the
+         application must go on showing what a release shows. -->
+    <color name="logo_plate">#FFD7F8F4</color>
+
+    <!-- The shield itself: LogoPalette, shared with the desktop's renderer. Consumed by
+         drawable/ic_vault_shield.xml, the one drawing, which the adaptive icon's foreground and
+         the in-application mark both reference rather than copying. Identical in both themes. -->
+    <color name="logo_teal_dark">#FF1A6D68</color>
+    <color name="logo_teal_light">#FF21837D</color>
+    <color name="logo_inner_left">#FFC8E6DA</color>
+    <color name="logo_inner_right">#FFDDF0E6</color>
+    <color name="logo_circuit_left">#FFA5D4C4</color>
+    <color name="logo_circuit_right">#FFBCE0D4</color>
+</resources>

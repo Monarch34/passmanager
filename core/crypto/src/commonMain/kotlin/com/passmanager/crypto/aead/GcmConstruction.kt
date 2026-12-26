@@ -1,0 +1,135 @@
+package com.passmanager.crypto.aead
+
+import com.passmanager.crypto.constantTimeEquals
+import com.passmanager.crypto.wipe
+
+/**
+ * AES-256-GCM assembled from a raw AES block function and this module's [GHash]: what GCM is
+ * defined as in NIST SP 800-38D. Counter-mode encryption under AES, authenticated by GHASH,
+ * with the tag masked by AES applied to the initial counter.
+ *
+ * Apple is the only target that uses it: it has AES (CommonCrypto, ECB) and no AES-GCM Kotlin
+ * can call, so iOS passes its AES block in. Android and the JVM use the platform's AES-GCM.
+ * The construction is common code so that the JVM can test it with its own AES block against
+ * NIST's vectors and against `javax.crypto`'s GCM (ADR-0015): it is the one part of the
+ * encryption that is this project's, and every vault an iPhone writes depends on it.
+ *
+ * [encryptBlocks] takes a 32-byte key and whole 16-byte blocks and returns AES of each block,
+ * with no chaining and no padding.
+ */
+internal class GcmConstruction(private val encryptBlocks: (key: ByteArray, input: ByteArray) -> ByteArray) {
+
+    fun seal(key: ByteArray, nonce: ByteArray, plaintext: ByteArray, associatedData: ByteArray): ByteArray {
+        val initialCounter = initialCounter(nonce)
+        val sealed = ByteArray(plaintext.size + AesGcm.TagSize)
+
+        val keystream = keystream(key, initialCounter, plaintext.size)
+        for (i in plaintext.indices) {
+            sealed[i] = (plaintext[i].toInt() xor keystream[i].toInt()).toByte()
+        }
+        keystream.wipe()
+
+        val tag = tag(key, initialCounter, associatedData, sealed, plaintext.size)
+        tag.copyInto(sealed, plaintext.size)
+        return sealed
+    }
+
+    fun open(key: ByteArray, nonce: ByteArray, sealed: ByteArray, associatedData: ByteArray): ByteArray? {
+        val ciphertextLength = sealed.size - AesGcm.TagSize
+        val initialCounter = initialCounter(nonce)
+
+        // The tag is checked before a single byte is decrypted. Releasing plaintext that has
+        // not been authenticated — even to the caller, even briefly — is what turns a
+        // decryption routine into an oracle an attacker can query.
+        val expected = tag(key, initialCounter, associatedData, sealed, ciphertextLength)
+        val received = sealed.copyOfRange(ciphertextLength, sealed.size)
+        val authentic = constantTimeEquals(expected, received)
+        expected.wipe()
+        if (!authentic) return null
+
+        val keystream = keystream(key, initialCounter, ciphertextLength)
+        val plaintext = ByteArray(ciphertextLength)
+        for (i in 0 until ciphertextLength) {
+            plaintext[i] = (sealed[i].toInt() xor keystream[i].toInt()).toByte()
+        }
+        keystream.wipe()
+        return plaintext
+    }
+
+    /** J0 for a 96-bit nonce: the nonce, then the counter starting at one. */
+    private fun initialCounter(nonce: ByteArray): ByteArray {
+        val block = ByteArray(BlockSize)
+        nonce.copyInto(block)
+        block[BlockSize - 1] = 1
+        return block
+    }
+
+    /**
+     * The keystream for `length` bytes, as AES applied to successive counter blocks.
+     *
+     * The counters are built here and handed to the block function rather than using a
+     * platform CTR mode, because the two do not increment the same way: GCM advances only the
+     * last 32 bits and wraps within them, while CommonCrypto's `kCCModeCTR` advances the whole
+     * 128-bit block. The two agree until the 32-bit counter overflows, which takes a 64 GiB
+     * message — so the difference would never show up in testing and would be a silent
+     * interoperability failure if it ever did. Doing the arithmetic here means there is
+     * nothing to disagree about.
+     *
+     * One call covers every block, so the per-call overhead is paid once.
+     */
+    private fun keystream(key: ByteArray, initialCounter: ByteArray, length: Int): ByteArray {
+        if (length == 0) return ByteArray(0)
+        val blocks = (length + BlockSize - 1) / BlockSize
+        val counters = ByteArray(blocks * BlockSize)
+        val counter = initialCounter.copyOf()
+        for (block in 0 until blocks) {
+            incrementCounter(counter)
+            counter.copyInto(counters, block * BlockSize)
+        }
+        counter.wipe()
+        val keystream = encryptBlocks(key, counters)
+        counters.wipe()
+        return keystream
+    }
+
+    /** GCM's inc32: the last four bytes only, wrapping within themselves. */
+    private fun incrementCounter(block: ByteArray) {
+        for (i in BlockSize - 1 downTo BlockSize - 4) {
+            val incremented = (block[i].toInt() and 0xff) + 1
+            block[i] = incremented.toByte()
+            if (incremented <= 0xff) return
+        }
+    }
+
+    /**
+     * GHASH over the associated data and the ciphertext, masked by AES applied to the initial
+     * counter block. The hash subkey is AES applied to a block of zeros.
+     */
+    private fun tag(
+        key: ByteArray,
+        initialCounter: ByteArray,
+        associatedData: ByteArray,
+        ciphertext: ByteArray,
+        ciphertextLength: Int,
+    ): ByteArray {
+        val subkey = encryptBlocks(key, ByteArray(BlockSize))
+        val hash = GHash(subkey)
+        subkey.wipe()
+
+        hash.update(associatedData)
+        hash.update(ciphertext, 0, ciphertextLength)
+        hash.updateLengths(associatedData.size, ciphertextLength)
+
+        val tag = hash.digest()
+        val mask = encryptBlocks(key, initialCounter)
+        for (i in tag.indices) {
+            tag[i] = (tag[i].toInt() xor mask[i].toInt()).toByte()
+        }
+        mask.wipe()
+        return tag
+    }
+
+    private companion object {
+        const val BlockSize = 16
+    }
+}

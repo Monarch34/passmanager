@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The debug build's amber plate: a test build, at a glance. Contrast: src/debug/res. -->
+    <color name="ic_launcher_primary_container">#FFFEF3C7</color>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!--
+      Lint reads `mipmap-anydpi-v26` as a folder qualified for a version the application already
+      requires, and says to drop the `-v26`. The build disagrees with it: AGP's resource merger
+      silently ignores a bare `mipmap-anydpi` folder, and the manifest's `android:icon` then
+      fails to resolve at all. Tried, and reverted — the qualifier stays, and the report stays
+      quiet so that a real warning is visible.
+    -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>
