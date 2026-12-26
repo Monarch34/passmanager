@@ -21,18 +21,8 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Every character this application can put on screen exists in the face that will draw it.
- *
- * Bundling a font means giving up the platform's fallback chain for the characters it covers:
- * ask Inter for a character it does not have and Android draws a notdef box, or silently
- * swaps in another family for that one run — either way the screen is not the screen anybody
- * reviewed. The pictures cannot catch this, because the strings that break it are usually the
- * ones a picture never reaches: an error message, a unit, a name in another language.
- *
- * So the text is read out of the source instead. Every string literal under `src/main/kotlin` is
- * collected and every printable character in it is put to the four faces. A literal that is not
- * user-visible costs nothing here; a user-visible one that was forgotten is exactly what this
- * catches.
+ * For a character Inter does not have, Android draws a box or another family. The text is read out of the
+ * source, because the pictures rarely reach the strings that break this, such as an error message.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -76,12 +66,6 @@ class UiTextTest {
             .resolve(family, fontWeight, FontStyle.Normal, FontSynthesis.None).value as Typeface
     }
 
-    /**
-     * The distinct printable characters of every string literal in this application's sources.
-     *
-     * Comments are stripped first — they are full of dashes and arrows that never reach a
-     * screen. Control characters are dropped, since a font is not asked to draw a newline.
-     */
     private fun charactersInSource(): Set<String> {
         val characters = sortedSetOf<String>()
         File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->

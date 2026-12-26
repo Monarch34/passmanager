@@ -4,13 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// The desktop link: everything the phone and the desktop must agree on byte for byte, and
-// nothing either of them does alone. Wire types, the frame codec, the Noise handshake, the
-// SAS, and the two state machines — no sockets, no threads, no platform. A socket is a
-// port each application supplies, the way VaultFileStore is for storage.
-//
-// This is the module settings.gradle.kts reserved for the pairing wire contract. It exists
-// now because ADR-0001 defined the first wire type that needs it.
+// The phone-desktop protocol: wire types, handshake and both state machines. No sockets, threads or platform code.
 kotlin {
     explicitApi()
     compilerOptions {
@@ -33,10 +27,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // `api`: a Secret is what a handshake yields and what a SecretFrame opens into,
-            // so anything driving a link needs to see it.
+            // `api`: Secret is part of this module's public API.
             api(project(":core:crypto"))
-            // Category keys are validated against the domain's own list.
             implementation(project(":core:domain"))
             implementation(libs.kotlinx.serialization.json)
         }

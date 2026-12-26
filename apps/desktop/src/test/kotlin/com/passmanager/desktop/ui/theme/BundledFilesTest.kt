@@ -6,14 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
-/**
- * The desktop's half of the pin in [Bundled].
- *
- * The phone and this application keep their own copies of the same files — one compiled into
- * `res/`, one on the class path — and nothing but this pair of tests stops the two from drifting
- * apart. A face updated on one side and forgotten on the other would give the owner two products
- * that no longer look alike, which is the whole thing ADR-0002 set out to end.
- */
+/** The desktop's copies against the pins in [Bundled]; the phone has the same test for its own. */
 class BundledFilesTest {
 
     @Test

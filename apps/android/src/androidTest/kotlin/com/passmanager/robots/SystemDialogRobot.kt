@@ -19,9 +19,6 @@ private const val MaxDialogs = 5
 // Matches both ASCII apostrophe and U+2019 in AOSP's "Don't allow" label.
 private val DontAllowText: Pattern = Pattern.compile("(?i)don['\u2019]t allow")
 
-/**
- * Drives AOSP system permission dialogs outside the application window via UiAutomator.
- */
 class SystemDialogRobot(
     private val device: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()),
 ) {

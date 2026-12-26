@@ -2,14 +2,9 @@ package com.passmanager.vault
 
 import com.passmanager.format.VaultSource
 
-/**
- * Stores that keep everything in memory, so the session's behaviour can be tested on every
- * target without a filesystem — and so a test can look at exactly what was written.
- */
-/** A vault passphrase the core accepts (ADR-0012): the one line to change if the floor moves. */
+/** Long enough for [PassphrasePolicy] (ADR-0012): the one line to change if the floor moves. */
 internal const val TestPassphrase = "correct horse battery staple"
 
-/** A second chosen passphrase: an export's, or the one a change moves to. */
 internal const val OtherPassphrase = "an export passphrase, not the vault's"
 
 internal class InMemoryVaultStore : VaultFileStore {
@@ -19,20 +14,16 @@ internal class InMemoryVaultStore : VaultFileStore {
     /** A full disk: a write throws, and leaves what was there. */
     var full = false
 
-    /** Runs before a write, while what was there still is. */
     var beforeWrite: () -> Unit = {}
 
     /** A file that will not go. Says nothing, like `File.delete`. */
     var stuck = false
 
-    /** True while someone holds the lock. Single-threaded tests only; a second ask times out. */
+    /** For single-threaded tests only: a second ask times out at once. */
     var held = false
         private set
 
-    /**
-     * Runs once, after the next read has taken its bytes: another session's write landing
-     * between this session's read and its write.
-     */
+    /** Runs once, after the next read has taken its bytes: another session's write in between. */
     var afterNextRead: (() -> Unit)? = null
 
     override fun exists() = bytes != null
@@ -69,7 +60,7 @@ internal class InMemoryVaultStore : VaultFileStore {
 internal class InMemoryBlobs : BlobFileStore {
     val files = LinkedHashMap<String, ByteArray>()
 
-    /** The largest single read, so a test can prove a listing did not read whole files. */
+    /** In bytes, of a single read. */
     var largestRead = 0
 
     /** Whose details were read, in order. */
@@ -78,16 +69,13 @@ internal class InMemoryBlobs : BlobFileStore {
     /** What interrupted writes left: on the disk, and in no listing. */
     val unfinished = mutableSetOf<String>()
 
-    /** An attachment whose bytes the disk will not give back. */
     var unreadable: String? = null
 
-    /** Run before each whole read; the test's way to act in the middle of a longer job. */
+    /** Runs before each whole read. */
     var beforeRead: () -> Unit = {}
 
-    /** Run before each write, for what happens while an import moves its attachments in. */
     var beforeWrite: () -> Unit = {}
 
-    /** How many more writes the disk has room for. */
     var writesLeft = Int.MAX_VALUE
 
     override fun list() = files.keys.toList()
@@ -101,6 +89,7 @@ internal class InMemoryBlobs : BlobFileStore {
     }
 
     override fun readPrefix(id: String, maxBytes: Int): ByteArray {
+        check(id != unreadable) { "read error" }
         val bytes = files[id] ?: error("no such attachment")
         prefixesRead += id
         val taken = bytes.copyOf(minOf(maxBytes, bytes.size))
@@ -121,7 +110,6 @@ internal class InMemoryBlobs : BlobFileStore {
     override fun sweepUnfinished() = unfinished.clear()
 }
 
-/** What a device remembers about the vaults it opened. */
 internal class MemoryFreshness : FreshnessRecord {
     val remembered = HashMap<String, Long>()
     var writes = 0
@@ -133,12 +121,9 @@ internal class MemoryFreshness : FreshnessRecord {
     val only: Long? get() = remembered.values.singleOrNull()
 }
 
-/** A backup read a piece at a time, as from a disk. */
 internal class FileInMemory(private val file: ByteArray) : VaultSource {
-    /** The largest single read, so a test can prove the file was not read whole. */
     var largestRead = 0
 
-    /** Run before each read; the test's way to act in the middle of a restore. */
     var beforeRead: (count: Int) -> Unit = {}
     override val size get() = file.size
     override fun read(offset: Int, count: Int): ByteArray {

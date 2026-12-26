@@ -4,10 +4,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The bundle both applications ship, read as they read it. On the JVM only because it is a
- * file in this repository; what it proves holds on every platform that ships the same file.
- */
+/** The bundle the apps ship. On the JVM only because it reads a file of this repository. */
 class BrandBundleTest {
 
     private val text = File("brands/brands.tsv").readText()
@@ -48,7 +45,7 @@ class BrandBundleTest {
         assertEquals(drawn.values.toList(), found.map { brand -> brand?.takeIf { it.path != null }?.slug })
     }
 
-    /** Anyone can put a page there, so the provider's logo on it would vouch for a stranger. */
+    /** Anyone can put a page there; the provider's logo would vouch for a stranger. */
     @Test
     fun `R-ICON-04 a page a provider's customer hosts does not wear the provider's logo`() {
         val hosted = listOf(
@@ -84,23 +81,19 @@ class BrandBundleTest {
         assertEquals(called, called.mapValues { (host, _) -> siteName(text, host) })
     }
 
-    /** Everything printed on a card is in the one ink, and the shading over the face only darkens it. */
     @Test
     fun `R-CARD-07 a card's ink is readable on the face of every brand in the shipped bundle`() {
         val faces = rows.associate { it[0] to CardFaces.ofBank(0xFF000000 or it[2].toLong(16)) }
         assertEquals(emptyMap(), faces.filterValues { contrast(CardFaces.ON_FACE, it) < 4.5 })
     }
 
-    /** Whole numbers on a fine canvas take a third less of the APK than fractions on a coarse one. */
+    /** Whole numbers take a third less of the APK. */
     @Test
     fun `R-SIZE-01 every logo in the shipped bundle is written in whole numbers`() {
         assertEquals(emptyList(), rows.filter { it[5] != "-" && !it[5].matches(Regex("[a-z0-9 -]+")) }.map { it[0] })
     }
 
-    /**
-     * An arc is given by its radii, and near a half circle rounding a radius by half a unit moves the
-     * whole circle by nine. Compose also misreads one whose flags run together. A curve does neither.
-     */
+    /** Rounding an arc's radius can move the whole circle, and Compose misreads arcs whose flags run together. */
     @Test
     fun `R-ICON-09 no logo in the shipped bundle is drawn with an arc`() {
         assertEquals(emptyList(), rows.filter { 'a' in it[5].lowercase() }.map { it[0] })

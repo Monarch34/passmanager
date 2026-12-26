@@ -42,6 +42,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error as errorText
@@ -59,21 +61,7 @@ import com.passmanager.desktop.ui.theme.FieldShape
 import com.passmanager.desktop.ui.theme.HiddenMark
 import com.passmanager.desktop.ui.theme.HiddenStyle
 
-/**
- * A field to type into, named above itself.
- *
- * The phone puts the name inside the field, where it doubles as the placeholder, because a phone
- * has no width to spare. A desk has the width and a pointer: a name above a form's fields lines
- * every one of them up in a column the eye can run down, and it does not move when typing starts.
- *
- * The box is filled rather than outlined, as on the phone. Its edge is a hairline at rest, the
- * outline colour under the pointer, and a two-point ring in the accent while it has the keyboard
- * — or in red while what it holds is wrong, which it keeps while being fixed.
- *
- * [onSubmit] answers the Enter key, which on a keyboard is how a passphrase or a search is
- * finished; a desktop form whose Enter key does nothing feels broken. [trailing] sits inside the
- * box at its end: the eye, the generator, nothing that is not about this field.
- */
+/** [onSubmit] answers Enter. [trailing] sits inside the box, at its end. */
 @Composable
 fun PanelField(
     label: String,
@@ -82,15 +70,16 @@ fun PanelField(
     modifier: Modifier = Modifier,
     secret: Boolean = false,
     revealed: Boolean = false,
+    /** For a secret that is in plain sight while it is typed. */
+    copiedAsSecret: Boolean = secret,
     singleLine: Boolean = true,
     supporting: String? = null,
     error: Boolean = false,
     onSubmit: (() -> Unit)? = null,
-    /** What a value looks like, in faint ink until there is one. */
+    /** Shown in faint ink while the field is empty. */
     placeholder: String? = null,
-    /** Lets a screen that asks for one thing put the caret in it. */
     focusRequester: FocusRequester? = null,
-    /** What is drawn between a value's digits without being part of it; a mask goes before it. */
+    /** Draws separators that are not part of the value; not used while a secret is masked. */
     drawnAs: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -98,10 +87,9 @@ fun PanelField(
     var focused by remember { mutableStateOf(false) }
     val colours = MaterialTheme.colorScheme
     var typed by remember { mutableStateOf(value.endedByCaret()) }
-    // A field may hold something other than what was typed, 05 for a 5. The caret then goes to the
-    // end of it, where typing carries on.
+    // The caller may change what was typed, 5 to 05; the caret then goes to the end.
     val kept = if (typed.text == value) typed else value.endedByCaret()
-    // What was typed goes with it: a passphrase emptied on submit is not to stay here.
+    // Forget the old text at once: a passphrase cleared on submit must not stay here.
     SideEffect { typed = kept }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FieldGap.dp)) {
@@ -113,12 +101,13 @@ fun PanelField(
                 else -> colours.onSurfaceVariant
             },
         )
-        FieldBox(interaction, error, singleLine, hasTrailing = trailing != null) {
+        val clipboard = if (copiedAsSecret) clipboardThrough(LocalSecretCopy.current) else LocalClipboard.current
+        FieldBox(interaction, error, singleLine, hasTrailing = trailing != null, clipboard = clipboard) {
             BasicTextField(
-                // Left, a line longer than the field goes back to its start.
+                // Without focus, a line longer than the field shows its start.
                 value = if (focused) kept else TextFieldValue(value),
                 onValueChange = {
-                    // Losing the keyboard reports the same text again.
+                    // Losing focus reports the same text again.
                     val changed = it.text != typed.text
                     typed = it
                     if (changed) onValueChange(it.text)
@@ -136,7 +125,7 @@ fun PanelField(
                 singleLine = singleLine,
                 minLines = if (singleLine) 1 else MultilineRows,
                 interactionSource = interaction,
-                // A secret is shown in letters that tell I from l.
+                // A shown secret uses letters that tell I from l.
                 textStyle = when {
                     !secret -> MaterialTheme.typography.bodyLarge
                     revealed -> CodeStyle
@@ -159,15 +148,13 @@ fun PanelField(
                 },
             )
             if (trailing != null) {
-                // About the field, so in the field's quiet ink; an action of its own passes its
-                // own colour.
                 CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) { trailing() }
             }
         }
         if (supporting != null) {
             Text(
                 supporting,
-                // What is wrong is said after a button was pressed, away from where it is written.
+                // Announced, because the button that was pressed is elsewhere.
                 if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error) colours.error else colours.onSurfaceVariant,
@@ -176,16 +163,12 @@ fun PanelField(
     }
 }
 
-/** What a field is called, over it; also what is chosen in a form instead of typed. */
 @Composable
 internal fun FieldLabel(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = color)
 }
 
-/**
- * The room round what is typed. It is the field's own and not the box's: a click on it puts the
- * caret in the field, where one on the box did nothing.
- */
+/** Part of the field, not of the box, so that a click on it places the caret. */
 private fun Modifier.fieldInset(hasTrailing: Boolean): Modifier = padding(
     start = Metrics.Space.S.dp,
     top = FieldTextInset.dp,
@@ -193,10 +176,7 @@ private fun Modifier.fieldInset(hasTrailing: Boolean): Modifier = padding(
     bottom = FieldTextInset.dp,
 )
 
-/**
- * The box every typed value sits in: the fill, the edge and the ring, and nothing about what is
- * typed. Shared by the form field and the search field so the two cannot drift apart.
- */
+/** The fill and edge shared by the form field and the search field. */
 @Composable
 internal fun FieldBox(
     interaction: MutableInteractionSource,
@@ -204,6 +184,7 @@ internal fun FieldBox(
     singleLine: Boolean,
     hasTrailing: Boolean,
     modifier: Modifier = Modifier,
+    clipboard: Clipboard = LocalClipboard.current,
     content: @Composable RowScope.() -> Unit,
 ) {
     val focused by interaction.collectIsFocusedAsState()
@@ -225,25 +206,22 @@ internal fun FieldBox(
             .pointerHoverIcon(PointerIcon.Text)
             .padding(end = if (hasTrailing) Metrics.Space.XXS.dp else 0.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalClipboard provides clipboard) { content() }
+    }
 }
 
-/**
- * The search field at the top of a list. The glyph says what it is, so it carries no name above
- * it; Escape empties it, the way every search box on a desk does.
- */
+/** Escape empties it. */
 @Composable
 fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "Search",
-    /** Lets the screen put the caret here, as a list that is mostly searched does on open. */
     focusRequester: FocusRequester? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // The text is the caller's; what is kept here is where the caret is in it.
+    // The text is the caller's; only the caret is kept here.
     var typed by remember { mutableStateOf(query.endedByCaret()) }
     FieldBox(interaction, error = false, singleLine = true, hasTrailing = query.isNotEmpty(), modifier = modifier) {
         BasicTextField(
@@ -301,17 +279,14 @@ fun SearchField(
     }
 }
 
-/** This text with the caret after it, where typing goes on. */
 private fun String.endedByCaret() = TextFieldValue(this, TextRange(length))
 
-/** The [field] a page opens with: the caret is put in it, so that typing goes somewhere at once. */
 @Composable
 fun rememberFirstField(field: FocusRequester = remember { FocusRequester() }): FocusRequester {
     LaunchedEffect(Unit) { field.requestFocus() }
     return field
 }
 
-/** Enter finishes the field, for a field that has something to finish. */
 internal fun Modifier.submitOnEnter(onSubmit: (() -> Unit)?): Modifier =
     if (onSubmit == null) this else onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
@@ -322,7 +297,7 @@ internal fun Modifier.submitOnEnter(onSubmit: (() -> Unit)?): Modifier =
         }
     }
 
-/** Takes no key and no click while [busy], and looks no different: a save is over before it would be seen. */
+/** Takes no key and no click while [busy], and looks no different: a save is over before a change would be seen. */
 internal fun Modifier.stillWhile(busy: Boolean): Modifier = if (!busy) this else this
     .onPreviewKeyEvent { true }
     .pointerInput(Unit) {
@@ -331,11 +306,9 @@ internal fun Modifier.stillWhile(busy: Boolean): Modifier = if (!busy) this else
         }
     }
 
-/** The space between a field's name and its box, and between the box and its hint. */
 private const val FieldGap = 6
 
-/** Above and below the typed line, which is what makes the box [Metrics.Size.FIELD_DESKTOP] tall. */
+/** With the text's line, this makes the box [Metrics.Size.FIELD_DESKTOP] tall. */
 private const val FieldTextInset = 10
 
-/** How tall a field for prose is before anything is typed into it. */
 private const val MultilineRows = 4

@@ -48,10 +48,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Verifies R-ACCESS-01: every tappable control, toggle and text field on the phone exposes
- * a screen-reader name and role in the merged semantics tree.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -190,7 +186,6 @@ class AccessibilityTest {
         VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, payload = payload)
 
     private fun openVault(): AppModel {
-        // The tree under test does not depend on the key's cost; the file format's floor is enough.
         val model = AppModel(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined, createCost = FloorCost)
         model.create("correct horse battery staple")
         assertEquals(AppModel.Phase.Unlocked, model.phase, model.failure)

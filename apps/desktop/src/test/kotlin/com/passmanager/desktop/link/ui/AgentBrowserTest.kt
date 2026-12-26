@@ -29,15 +29,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** The phone's entries in a window of any width: where the parts stand, and what the pointer and the keyboard do. */
 class AgentBrowserTest {
 
-    /** What the window was asked to do, in order; opening a page is no request, so it is kept apart. */
+    /** What the window was asked to do, in order. Opening a page is no request, so it is not here. */
     private val asked = mutableListOf<String>()
     private var opened: String? = null
     private var windowFocused by mutableStateOf(true)
 
-    /** Whether the settings are shown in its place. */
+    /** The settings are shown in its place. */
     private var covered by mutableStateOf(false)
     private var session by mutableStateOf(AgentSession(List(24) { Item("id-$it", "Entry $it") }))
 
@@ -61,8 +60,6 @@ class AgentBrowserTest {
     private val list: Rect get() = narrow.listBounds()
     private val narrow by lazy { browser(720) }
     private fun PressedScreen.listBounds() = boundsOf(SemanticsProperties.VerticalScrollAxisRange)
-
-    // ── Where the parts stand ──
 
     /** The colour of the list's top edge, left of anything a row draws. */
     private fun edge() =
@@ -109,15 +106,13 @@ class AgentBrowserTest {
 
     @Test
     fun `R-DESKTOP-20 the search field, the rows and the foot keep their edges at any width`() {
-        /** How far their left edges are from the window's. */
+        /** From the window's left edge. */
         fun left(width: Int) = browser(width).use { screen -> listOf("Search 24 entries", "Entry 0", "↑ ↓").map { screen.boundsOf(it).left } }
-        /** How far their right edges are from it, in a window that is all list. */
+        /** From the window's right edge, in a window that is all list. */
         fun right(width: Int) = browser(width).use { screen -> listOf("Refresh from your phone", "Copy password").map { width - screen.boundsOf(it).right } }
         assertEquals(1, listOf(480, 720, 919, 920, Wide).map(::left).toSet().size)
         assertEquals(right(720), right(919))
     }
-
-    // ── One pane or two ──
 
     @Test
     fun `R-DESKTOP-36 an entry's page stands beside the list when the window is wide and in its place when it is not`() {
@@ -140,7 +135,6 @@ class AgentBrowserTest {
         screen.key(Key.Escape)
         assertTrue(screen.shows("Entry 4"))
         assertEquals(null, opened)
-        // The keyboard is where it was.
         screen.key(Key.DirectionDown)
         screen.key(Key.Enter)
         assertEquals(listOf("password id-4"), asked)
@@ -171,7 +165,7 @@ class AgentBrowserTest {
             wide.click("GitHub")
             wide.click("Copy password")
             assertEquals(listOf("password git"), asked)
-            // The row's, in the list; the page beside it has none.
+            // The row's; the page beside it has none.
             assertTrue(wide.boundsOf("Copy password").right < wide.boundsOf("Show all fields").left)
             assertEquals(1, wide.count("Copy password"))
         }
@@ -180,8 +174,6 @@ class AgentBrowserTest {
             assertEquals(1, narrow.count("Copy password"))
         }
     }
-
-    // ── What the page shows ──
 
     private val github = Item("git", "GitHub", "ayse", "https://github.com")
     private val visa = Item("visa", "Personal Visa", category = "card", hasPassword = false)
@@ -266,7 +258,7 @@ class AgentBrowserTest {
             screen.move(text.centerRight)
             screen.release()
             screen.key(Key.C, ctrl = true)
-            // The toolkit hands it over twice for one press; it is the same copy.
+            // The toolkit hands it over twice for one press.
             assertEquals(setOf("copied Password hunter2 as a secret"), asked.toSet())
         }
     }
@@ -305,9 +297,7 @@ class AgentBrowserTest {
         }
     }
 
-    // ── The keyboard ──
-
-    /** The foot's keys that are on show. */
+    /** The keys the foot shows. */
     private fun PressedScreen.keys() = listOf("↑ ↓", "Esc", "Enter", "Ctrl Enter").filter(::shows)
 
     @Test
@@ -397,7 +387,7 @@ class AgentBrowserTest {
         browser().use { screen ->
             screen.type("visa")
             assertEquals("visa", opened)
-            // It has no password, so Enter is for the rest of it.
+            // It has no password, so Enter asks for the rest of it.
             assertEquals(listOf("↑ ↓", "Enter"), screen.keys())
             screen.key(Key.Enter)
             assertEquals(listOf("all visa"), asked)
@@ -423,7 +413,7 @@ class AgentBrowserTest {
         screen.key(Key.Enter)
         assertEquals(emptyList(), asked)
         assertEquals("id-3", opened)
-        // The first arrow takes hold of it again; it is not a step away from its page.
+        // The first arrow takes hold of the entry again and does not move on from it.
         screen.key(Key.DirectionDown)
         assertEquals("id-3", opened)
         screen.key(Key.Enter)
@@ -452,7 +442,6 @@ class AgentBrowserTest {
             screen.click("Personal Visa")
             screen.click("Show all fields")
             assertEquals(emptyList(), asked)
-            // Its page is no longer there to say it.
             assertTrue(screen.shows("Approve on your phone…"))
         }
     }
@@ -465,8 +454,6 @@ class AgentBrowserTest {
             assertEquals(listOf("↑ ↓", "Enter"), screen.keys())
         }
     }
-
-    // ── What is too long ──
 
     private val longName = "A name that goes on ".repeat(8)
     private val longAddress = "https://example.com/" + "p".repeat(700)
@@ -483,7 +470,7 @@ class AgentBrowserTest {
     @Test
     fun `R-DESKTOP-38 a field that goes on fades out until it is opened`() {
         session = AgentSession(listOf(Item("1", "Shop", "", longAddress, "login")))
-        /** How far the strongest ink in the last of the field is from what it is written on. */
+        /** How far the strongest ink in the field's last lines is from its background. */
         fun PressedScreen.ink(): Float {
             val drawn = draw().toComposeImageBitmap().toPixelMap()
             val field = boundsOf(longAddress)
@@ -501,7 +488,7 @@ class AgentBrowserTest {
     @Test
     fun `R-DESKTOP-38 the pointer resting on a name that was cut shows all of it`() {
         session = AgentSession(listOf(Item("1", longName, "ayse", "", "login")))
-        /** Whether a second one comes up beside the row's own. */
+        /** Whether a tooltip with [name] comes up beside the row's own text. */
         fun PressedScreen.told(name: String): Boolean {
             move(boundsOf(name).center)
             return (1..20).any { Thread.sleep(50); draw(); count(name) == 2 }

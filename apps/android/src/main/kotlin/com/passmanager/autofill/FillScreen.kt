@@ -46,7 +46,6 @@ import com.passmanager.ui.components.rememberArmed
 import com.passmanager.ui.components.sidesPadding
 import com.passmanager.ui.theme.listSubtitle
 
-/** The open vault as a page sees it: which login to give it, and nothing else of the application. */
 @Composable
 fun FillScreen(model: FillModel, onClose: () -> Unit) {
     val draft = model.account.draft
@@ -81,19 +80,16 @@ fun FillScreen(model: FillModel, onClose: () -> Unit) {
     }
 }
 
-/** The page's own logins, or what a search finds in their place. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SavedLogins(model: FillModel) {
-    // Each answer is read from its top: a list kept would hold on to its first row, and what comes
-    // before that one after a wider search would stand out of sight.
+    // Each answer is read from its top: a list kept would hold on to its first row.
     val list = key(model.answered) { rememberLazyListState() }
     val focus = LocalFocusManager.current
     val sought = model.answered.trim()
     val shown = if (sought.isEmpty()) model.matches else model.found
 
-    // As in the application: the page's own logins again before the way out, but not from under
-    // the keyboard, which Back puts away first (R-FLOW-16).
+    // Back clears the search before it leaves, but puts the keyboard away first (R-FLOW-16).
     BackHandler(enabled = model.query.isNotBlank() && !WindowInsets.isImeVisible) {
         focus.clearFocus()
         model.query = ""

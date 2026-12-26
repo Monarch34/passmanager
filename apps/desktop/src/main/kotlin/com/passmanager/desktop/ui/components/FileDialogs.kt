@@ -5,21 +5,10 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 
-/**
- * The window a file dialog should belong to. Provided by `main`; null in previews and tests,
- * where no dialog is ever opened.
- */
+/** Null in previews and tests, where no dialog is opened. */
 val LocalWindowFrame = staticCompositionLocalOf<Frame?> { null }
 
-/**
- * The platform's own file dialogs, through AWT.
- *
- * `java.awt.FileDialog` is native on Windows and macOS and a plain X11 dialog on Linux. It is
- * also the only file picker on the JVM that needs no dependency, and a password manager's
- * dependency list is a security surface. Both calls block the event thread in a nested loop
- * until the dialog closes, which is how AWT modal dialogs work and is fine from a click
- * handler.
- */
+/** The platform's own dialogs, without a dependency. Both calls block until the dialog closes; call them on the event thread. */
 object FileDialogs {
 
     fun open(parent: Frame?, title: String): File? {

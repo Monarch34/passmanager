@@ -7,12 +7,7 @@ import kotlin.test.assertNull
 
 class ItemCategoryTest {
 
-    /**
-     * These five strings are on disk and in every exported file. Asserting them as
-     * literals — rather than deriving the expectation the same way the code does — is what
-     * makes this a contract test instead of a tautology. If someone renames an entry, this
-     * fails; if they change [ItemCategory.key], this fails; and both should.
-     */
+    /** Literals on purpose: these strings are on disk. */
     @Test
     fun storage_keys_are_exactly_these() {
         assertEquals("login", ItemCategory.LOGIN.key)
@@ -38,10 +33,6 @@ class ItemCategoryTest {
         )
     }
 
-    /**
-     * An unknown value must not resolve to a real category. Silently coercing it is how a
-     * damaged bank row becomes a login and then gets saved back as one.
-     */
     @Test
     fun unknown_values_do_not_resolve() {
         assertNull(ItemCategory.ofKey("passport"))
@@ -50,7 +41,6 @@ class ItemCategoryTest {
         assertNull(ItemCategory.ofKey("login "))
     }
 
-    /** [ItemCategory.key] is a wire value, so exactly one spelling may be accepted. */
     @Test
     fun matching_is_case_sensitive() {
         assertNotNull(ItemCategory.ofKey("login"))

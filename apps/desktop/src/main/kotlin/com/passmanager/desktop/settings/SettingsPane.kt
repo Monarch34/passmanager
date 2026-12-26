@@ -29,17 +29,8 @@ import com.passmanager.desktop.ui.theme.CodeStyle
 import com.passmanager.desktop.ui.theme.ThemeChoice
 import java.io.File
 
-/** What the settings say about the application itself. */
 class AboutApp(val version: String, val dataDirectory: File)
 
-/**
- * Every setting on one page, in the order they are looked for: how the window looks, when it
- * locks, what the clipboard keeps, and then the optional safe and what is done with it.
- *
- * A page rather than a pane beside the list, so it is centred on a reading column whatever the
- * window's width. [safeSettings] draws what can be done with the safe while one is kept: that is
- * the safe's own, and the shell hands it in.
- */
 @Composable
 fun SettingsPane(
     settings: AppSettings,
@@ -58,10 +49,7 @@ fun SettingsPane(
     }
 }
 
-/**
- * A setting's name on the left and its control on the right, the way a desk's own settings set
- * them; below a reading width the control moves under the name rather than squeeze it.
- */
+/** In a narrow window the control moves under the name. */
 @Composable
 private fun SettingRow(title: String, control: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -152,11 +140,6 @@ private fun Clipboard(settings: AppSettings) {
     )
 }
 
-/**
- * The switch for the optional second vault on this computer. Off by default, and said in
- * words that make the choice clear: this is a separate vault under its own passphrase,
- * never the phone's data.
- */
 @Composable
 private fun LocalSafe(settings: AppSettings) {
     SectionHeader("Local safe")

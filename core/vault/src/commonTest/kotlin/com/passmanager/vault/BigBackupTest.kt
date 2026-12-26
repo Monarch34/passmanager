@@ -20,7 +20,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** A backup larger than the memory there is for it: written and read one attachment at a time. */
 class BigBackupTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -30,7 +29,7 @@ class BigBackupTest {
 
     private val passport = VaultItem(ItemId.random(), T0, T0, ItemPayload.Note("Passport", notes = SecretText.of("")))
 
-    /** What each scan holds: too long to travel with another, or with the entries, in one read. */
+    /** Too long to travel with another scan, or with the entries, in one read. */
     private fun content(n: Int) = ByteArray(ScanSize) { (it * 31 + n).toByte() }
 
     private fun addScans(count: Int) {
@@ -60,7 +59,7 @@ class BigBackupTest {
 
         phone.exportTo { if (it.size > ScanSize) order += "written" }
 
-        // Once each to see that it is whole, which the entries have to say before any is written.
+        // Each is read once first, to see that it is whole: the entries name them before any is written.
         val checked = List(3) { "read" }
         assertEquals(checked + List(3) { listOf("read", "written") }.flatten(), order)
     }
@@ -139,7 +138,7 @@ class BigBackupTest {
         assertEquals(3, again.attachments(passport.id).count { again.openAttachment(it.id)?.destroy() != null })
     }
 
-    /** A new vault with the three scans' backup previewed, and what is done as each scan is read again. */
+    /** A new vault with the three scans' backup previewed; the callback runs as each scan is read again. */
     private fun restoring(asEachIsRead: (InMemoryVaultStore, InMemoryBlobs, VaultSession) -> Unit): Pair<ImportRead.Ready, InMemoryBlobs> {
         addScans(3)
         val source = FileInMemory(backup())
@@ -211,7 +210,7 @@ class BigBackupTest {
 
         val said = assertFailsWith<IllegalStateException> { ready.apply() }
 
-        // What an application answers with "Nothing was written": here the entries were.
+        // An application answers VaultBusy with "Nothing was written": here the entries were.
         assertFalse(said is VaultBusy)
     }
 
@@ -236,7 +235,7 @@ class BigBackupTest {
     private companion object {
         const val T0 = 1_700_000_000_000L
 
-        /** Longer than the padded entries of a small vault, so that it is always the largest record. */
+        /** Longer than a small vault's padded entries, so that a scan is always the largest record. */
         const val ScanSize = 100_000
     }
 }

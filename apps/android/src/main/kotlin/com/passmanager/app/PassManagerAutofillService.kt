@@ -29,10 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
- * What Android asks when a field of another application takes focus, and tells when the owner wants
- * what was typed there saved. It runs without the owner having opened this one, so it opens no vault
- * and writes no log: it answers with one locked row or with nothing, and what is to be saved waits in
- * [PendingSave] until the vault is unlocked.
+ * Android calls it for the fields of other applications, without the owner having opened this one: it
+ * opens no vault and writes no log. What is to be saved waits in [PendingSave] until the vault is unlocked.
  */
 class PassManagerAutofillService : AutofillService() {
 
@@ -52,7 +50,7 @@ class PassManagerAutofillService : AutofillService() {
         if (typed == null) callback.onSuccess() else callback.onSuccess(saveScreen(this, PendingSave.hold(typed)))
     }
 
-    /** What there is to save, read by the rules a form is filled by; null when there is nothing. */
+    /** Null when there is nothing to save. */
     private fun typedInto(contexts: List<FillContext>): Typed? {
         val page = contexts.lastOrNull() ?: return null
         val form = loginForm(page) ?: return null
@@ -82,13 +80,13 @@ class PassManagerAutofillService : AutofillService() {
     /** Digits, also in groups with spaces or dashes between them. A password can look like that too: a date. */
     private fun String?.isCode(): Boolean = orEmpty().filterNot { it.isWhitespace() || it == '-' }.isDigits()
 
-    /** The username typed into a page of [host]; null where it has no box for one, or an empty one. */
+    /** Null where the page has no box for one, or an empty one. */
     private fun usernameIn(page: FillContext, host: String): String? {
         val field = loginForm(page)?.takeIf { it.host == host }?.username ?: return null
         return page.structure.textOf(setOf(field))[field]?.trim()?.ifEmpty { null }
     }
 
-    /** The login form of a page, if a known browser shows one. */
+    /** Null unless a known browser shows a login form. */
     private fun loginForm(context: FillContext): LoginForm? {
         val structure = context.structure
         if (!Browsers(packageManager).isKnown(structure.activityComponent.packageName)) return null
@@ -96,9 +94,9 @@ class PassManagerAutofillService : AutofillService() {
     }
 }
 
-/** One row over every field of [form], with no value for any: tapping it leads to the unlock screen. */
+/** One row with no value for any field: tapping it leads to the unlock screen. */
 internal fun lockedRow(context: Context, form: LoginForm): FillResponse {
-    // Deprecated in Android 13, whose replacement Android 12 does not have. One path serves both.
+    // Deprecated in Android 13; Android 12 does not have its replacement.
     @Suppress("DEPRECATION")
     val dataset = Dataset.Builder(RemoteViews(context.packageName, R.layout.autofill_row)).apply {
         (listOfNotNull(form.username) + form.passwords).forEach { setValue(it, null) }
@@ -107,12 +105,11 @@ internal fun lockedRow(context: Context, form: LoginForm): FillResponse {
     return FillResponse.Builder().addDataset(dataset).setSaveInfo(saveInfo(form)).build()
 }
 
-/** What has to be typed for Android to ask whether to save it. */
 private fun saveInfo(form: LoginForm): SaveInfo {
     val username = listOfNotNull(form.username)
     if (form.passwords.isEmpty()) {
-        // The first page of a sign-in split in two. Android asks nothing here, and hands over what was
-        // typed together with the password's page.
+        // The first page of a split sign-in. Android asks nothing here, and hands over what was typed
+        // together with the password's page.
         return SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, username.toTypedArray())
             .setFlags(SaveInfo.FLAG_DELAY_SAVE)
             .build()
@@ -120,7 +117,7 @@ private fun saveInfo(form: LoginForm): SaveInfo {
     val required = form.chosen.ifEmpty { form.passwords }
     val named = if (username.isEmpty()) 0 else SaveInfo.SAVE_DATA_TYPE_USERNAME
     return SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD or named, required.toTypedArray())
-        // The required ones too. Android compares those with its latest picture of the page, which has the
+        // The required ones too: Android compares those with its latest picture of the page, which has the
         // typed password in it once a field under it was touched; an optional one with what was filled.
         .setOptionalIds((username + form.passwords + form.chosen).distinct().toTypedArray())
         .build()
@@ -139,15 +136,14 @@ private fun unlockScreen(context: Context, form: LoginForm): IntentSender {
         .putExtra(AutofillActivity.ExtraUsername, form.username)
         .putExtra(AutofillActivity.ExtraLimit, form.limit ?: 0)
         .putExtra(AutofillActivity.ExtraToken, null as String?)
-    // Mutable because Android requires it of an authentication intent, which it fills in as it sends.
-    // That changes nothing the screen is told: where both have an extra, ours stays, and every one it
-    // reads is set here. The component is set too, so it cannot be pointed elsewhere.
+    // Mutable because Android fills an authentication intent in as it sends it. Where both have an extra
+    // ours stays, and every one the screen reads is set here, as is the component.
     return PendingIntent
         .getActivity(context, requestCodes.getAndIncrement(), intent, PendingIntent.FLAG_MUTABLE)
         .intentSender
 }
 
-/** Android opens this one as it is, so nobody has to fill anything in. */
+/** Immutable: Android opens this one as it is. */
 private fun saveScreen(context: Context, token: String): IntentSender = PendingIntent.getActivity(
     context,
     requestCodes.getAndIncrement(),

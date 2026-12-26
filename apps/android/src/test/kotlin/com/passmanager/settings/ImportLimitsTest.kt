@@ -29,15 +29,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * What an import file from someone else may cost the phone (ADR-0010 §4, §5): memory, by its
- * size, and time, by the key derivation it asks for.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class ImportLimitsTest {
 
-    /** Zeros, made as they are read, so a test can count how much of the file was taken. */
+    /** Counts how much of the file was taken. */
     private class CountingStream(private val length: Long) : InputStream() {
         var delivered = 0L
             private set
@@ -57,7 +53,6 @@ class ImportLimitsTest {
         }
     }
 
-    /** Declares a gibibyte, the way a document provider answers the size question. */
     class GibibyteProvider : ContentProvider() {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor =
@@ -150,7 +145,6 @@ class ImportLimitsTest {
     }
 
     private companion object {
-        /** Small enough that a test reads past it in an instant. */
         const val Limit = 64 * 1024
         const val FilePassphrase = "the passphrase set on export"
         val Cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)

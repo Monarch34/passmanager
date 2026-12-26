@@ -111,8 +111,7 @@ struct VaultListView: View {
     }
 }
 
-/// Kotlin enum entries do not arrive as a Swift `CaseIterable`, so the order the UI shows
-/// them in is stated here rather than inferred.
+/// The order the screens show; a Kotlin enum is not `CaseIterable` in Swift.
 enum AllCategories {
     static let list: [ItemCategory] = [.login, .card, .note, .identity, .bank]
 }
@@ -150,7 +149,7 @@ struct ItemRow: View {
         .contentShape(Rectangle())
     }
 
-    /// Never a secret. The list is the one screen that is on display in a coffee shop.
+    /// Never a secret: the list is on display to anyone nearby.
     private var subtitle: String? {
         if let login = item.payload as? ItemPayloadLogin {
             return login.username.isEmpty ? login.address : login.username

@@ -12,16 +12,12 @@ import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 import javax.imageio.ImageWriter
 
-/** The picture in [bytes], ready to draw, or null when they are none this runtime can draw. */
+/** Null when [bytes] are no picture this runtime can draw. */
 internal fun imageBitmap(bytes: ByteArray): ImageBitmap? = drawable { decode(bytes)?.toComposeImageBitmap() }
 
 private fun decode(bytes: ByteArray): BufferedImage? = ImageIO.read(ByteArrayInputStream(bytes))
 
-/**
- * What [make] makes of a picture, or null when it can't. A damaged file makes its readers fail in
- * more ways than an `IOException`, and one that says it is enormous asks for more memory than
- * there is; all of them mean the same thing here.
- */
+/** Null on any failure: a damaged file throws more than `IOException`, and one that claims to be huge runs out of memory. */
 private inline fun <T : Any> drawable(make: () -> T?): T? = try {
     make()
 } catch (_: Exception) {
@@ -30,17 +26,7 @@ private inline fun <T : Any> drawable(make: () -> T?): T? = try {
     null
 }
 
-/**
- * A small preview of an image attachment, made once at the moment of attaching.
- *
- * Made before the bytes are sealed away, because afterwards drawing a row would mean
- * decrypting the whole attachment again. Bounded by [VaultSession.MaxThumbnailSize]: the
- * quality steps down until the JPEG fits, and a picture that will not fit at the lowest step
- * gets no thumbnail rather than a row that costs kilobytes to draw.
- *
- * Only images. A PDF's first page would need a renderer this application does not ship, and
- * anything else has no picture to take.
- */
+/** JPEGs no larger than [VaultSession.MaxThumbnailSize]; null for what is no image or does not fit at the lowest quality. */
 object Thumbnails {
 
     private const val Edge = 96

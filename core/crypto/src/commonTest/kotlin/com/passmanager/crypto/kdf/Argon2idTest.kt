@@ -8,27 +8,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
-/**
- * Argon2id against published tags.
- *
- * This is the gate for the whole module. Everything else here can be cross-checked against
- * a platform implementation that already exists; Argon2 cannot, because no platform has
- * one. Its only external reference is the specification, so these vectors are the sole
- * evidence that what this project derives is Argon2id and not something that merely behaves
- * like it — and, because they run on all three targets, that a phone and a desktop derive
- * the same key from the same passphrase.
- */
+/** No platform has Argon2 to compare with, so these published tags are the only proof. */
 class Argon2idTest {
 
-    /**
-     * RFC 9106 section 5.3, the Argon2id test vector, in full: a secret and associated data
-     * as well as a password and salt, four lanes, and the version 1.3 rule that later passes
-     * mix into memory rather than overwriting it.
-     *
-     * It is the only vector here that exercises multiple lanes, the second-pass XOR, and the
-     * non-empty secret and associated-data fields — the three parts of the specification an
-     * implementation can get wrong while still producing stable, plausible-looking output.
-     */
+    /** §5.3. The only vector here with several lanes, a pepper and associated data. */
     @Test
     fun `R-CRYPTO-02 RFC 9106 Argon2id vector`() {
         val tag = argon2id(
@@ -45,17 +28,7 @@ class Argon2idTest {
         )
     }
 
-    /**
-     * The reference implementation's own command-line vector, and the one this project has
-     * independently confirmed: version 1 of this application derived exactly this key on a
-     * physical device through a JNI binding to the reference C, cross-checked against a
-     * third implementation pinned to the same RFC.
-     *
-     * It is the counterpart to the vector above. That one is small, wide and unusual; this
-     * one has the shape real use has — one lane, 64 MiB, a passphrase — so it also
-     * demonstrates that the production configuration completes in a sane time on every
-     * target, including a simulator.
-     */
+    /** The reference implementation's vector, at the cost real use has. */
     @Test
     fun `reference implementation vector at production cost`() {
         val tag = argon2id(
@@ -69,11 +42,7 @@ class Argon2idTest {
         )
     }
 
-    /**
-     * Every parameter is bound into the initial hash, so changing any one of them must
-     * change the tag. A parameter that is accepted but silently ignored is the failure this
-     * catches: it would let a vault be opened at a cost far below the one it recorded.
-     */
+    /** An ignored parameter would let a vault open more cheaply than it says. */
     @Test
     fun `every input changes the tag`() {
         val password = Secret.ofUtf8("correct horse battery staple")
@@ -110,12 +79,7 @@ class Argon2idTest {
         )
     }
 
-    /**
-     * A tag longer than BLAKE2b's 64-byte ceiling goes through the chained construction in
-     * RFC 9106 section 3.3 rather than a single digest, and that construction is also what
-     * produces every 1 KiB memory block. A 64-byte tag and a 65-byte tag take different
-     * paths through it.
-     */
+    /** Above 64 bytes the tag comes from the chained digest (§3.3). */
     @Test
     fun `tag length is honoured on both sides of the digest ceiling`() {
         val parameters = Argon2Parameters(memoryKib = 32, iterations = 1, parallelism = 1)
@@ -130,13 +94,7 @@ class Argon2idTest {
         }
     }
 
-    /**
-     * The memory cost is rounded down to a whole number of segments, but the value written
-     * into the initial hash is the one the caller asked for. Two requests that round to the
-     * same amount of memory must therefore still produce different keys — otherwise a vault
-     * recording 65 MiB could be opened by deriving 64 MiB, and the recorded cost would be a
-     * suggestion rather than a fact.
-     */
+    /** All three round to the same memory. */
     @Test
     fun `the requested memory is bound into the hash rather than the rounded value`() {
         val password = Secret.ofUtf8("p")

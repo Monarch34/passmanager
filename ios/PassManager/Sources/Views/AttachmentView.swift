@@ -3,16 +3,8 @@ import PassManagerKit
 import SwiftUI
 import UIKit
 
-/// An attachment, on screen, decrypted for exactly as long as it is being looked at.
-///
-/// Nothing is written out to show it. `UIImage` and `PDFDocument` both take `Data`, so an
-/// image and a document are drawn from the bytes in hand — no temporary file, no copy in the
-/// caches directory, and no handing the document to another application that would then hold
-/// a copy this vault cannot reach. The cost of that is the last case below: what cannot be
-/// drawn here is not shown at all.
-///
-/// Which kind of file it is comes from the shared core, so this and the Android viewer make
-/// the same decision about the same bytes.
+/// Shows a decrypted attachment, straight from memory: never through a temporary file or another
+/// application. What cannot be drawn here is not shown.
 struct AttachmentView: View {
     let attachment: Attachment
     @EnvironmentObject private var session: AppSession
@@ -63,7 +55,7 @@ struct AttachmentView: View {
         case unavailable(String)
     }
 
-    /// Enough text to read; a five-megabyte log in one `Text` is not readable and not fast.
+    /// A longer text is slow in one `Text`.
     private static let maxCharacters = 256 * 1024
 
     private static func render(_ attachment: Attachment, _ data: Data) -> Preview {
@@ -71,8 +63,7 @@ struct AttachmentView: View {
         switch AttachmentKinds.shared.of(declaredType: attachment.mimeType, prefix: prefix.kotlinBytes) {
         case .image:
             guard let image = UIImage(data: data) else {
-                // A kind the classifier recognises that this platform will not decode — an
-                // SVG, most often, which is an image everywhere except to UIImage.
+                // An SVG, for one: an image, but not to UIImage.
                 return .unavailable("This image is in a format the phone cannot draw.")
             }
             return .picture(image)
@@ -96,10 +87,6 @@ struct AttachmentView: View {
     }
 }
 
-/// The image, fitted and then movable.
-///
-/// Pinch and drag rather than a fixed fit, because the reason to attach a photograph of a
-/// document to a password entry is usually a number printed small on it.
 private struct ZoomableImage: View {
     let image: UIImage
     @State private var scale: CGFloat = 1
@@ -118,8 +105,7 @@ private struct ZoomableImage: View {
                     .onChanged { value in scale = min(max(committed * value, 1), 8) }
                     .onEnded { _ in
                         committed = scale
-                        // Back at fit, the image belongs in the middle again rather than
-                        // wherever it was dragged to while zoomed.
+                        // At fit again, the image goes back to the middle.
                         if scale == 1 {
                             offset = .zero
                             placed = .zero
@@ -140,7 +126,6 @@ private struct ZoomableImage: View {
     }
 }
 
-/// PDFKit's own view, which already scrolls, zooms and knows what a page is.
 private struct PdfPages: UIViewRepresentable {
     let document: PDFDocument
 

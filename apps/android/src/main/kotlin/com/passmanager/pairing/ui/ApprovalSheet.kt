@@ -23,26 +23,9 @@ import com.passmanager.link.wire.EntryField
 import com.passmanager.pairing.PairingModel
 
 /**
- * "Send this password?", or "Send this whole entry?" — the one question the whole link exists
- * to ask.
- *
- * Drawn over whatever screen is showing, because a request can arrive while the owner is
- * looking at the vault rather than at the session. Everything about how it is drawn is a
- * decision about who can press Send:
- *
- * - **It is part of the activity's own window, not a dialog.** A dialog is a second window,
- *   and the defences set on the activity's — `FLAG_SECURE`, hidden overlays, touches dropped
- *   while something covers the screen — are per window. The button that releases a password
- *   is the last place to be standing outside them.
- * - **The entry's name comes from this phone's vault** ([PairingModel] looks it up), never
- *   from the desktop, so what is named is what is sent.
- * - **Send is dead for the first moments.** A request is timed by the other end. A desktop
- *   that wanted a password could wait until a finger was already coming down on that part of
- *   the screen; a button that ignores the first moments ([rememberArmed]) gives the eye time to
- *   arrive before the finger counts.
- * - **There is no way to dismiss it by accident into a yes.** Touches outside the sheet are
- *   swallowed, Back means Deny, and an unanswered request denies itself after thirty seconds
- *   (the machine's rule, not this screen's).
+ * Drawn over whatever screen is showing, in the activity's own window: a dialog would be outside that
+ * window's defences. Send is dead for the first moments ([rememberArmed]), because the desktop chooses when
+ * a request comes, and a finger may be on its way down.
  */
 @Composable
 fun ApprovalSheet(model: PairingModel) {
@@ -53,14 +36,12 @@ fun ApprovalSheet(model: PairingModel) {
     ApprovalSheetContent(approval, armed = rememberArmed(approval.req), onDeny = model::deny, onSend = model::approve)
 }
 
-/** The sheet itself, from plain values. */
 @Composable
 internal fun ApprovalSheetContent(approval: PairingModel.Approval, armed: Boolean, onDeny: () -> Unit, onSend: () -> Unit) {
     val whole = approval.whole
     Sheet(
         title = if (whole == null) "Send this password?" else "Send this whole entry?",
-        // Back denies. It is the safe answer, and it is the same answer a request gets if it
-        // is left alone: an unanswered one denies itself after thirty seconds.
+        // Back denies.
         onCancel = onDeny,
         content = {
             PanelCard {
@@ -94,7 +75,7 @@ internal fun ApprovalSheetContent(approval: PairingModel.Approval, armed: Boolea
                 PanelRowDivider(TileRowInset)
                 PanelRow {
                     GlyphTile(Glyphs.DESKTOP, MaterialTheme.colorScheme.onSurfaceVariant)
-                    // One under the other: side by side, large text leaves the name no room.
+                    // Not side by side: large text would leave the name no room.
                     Column(Modifier.weight(1f)) {
                         Text(
                             approval.desktop,
@@ -102,16 +83,13 @@ internal fun ApprovalSheetContent(approval: PairingModel.Approval, armed: Boolea
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        // The same style the pairing screens show the check number in, because it is
-                        // the same number and it is compared by eye against the computer's screen.
                         Text(approval.sas, style = CodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             Text(
                 if (whole == null) {
-                    // How long it stays there is that computer's setting, which this phone is not
-                    // told; a promise about it here could be false.
+                    // How long it stays there is that computer's setting, which this phone does not know.
                     "It's copied to that computer's clipboard. If you didn't just ask for it there, deny it."
                 } else {
                     "All of these are shown on that computer until you leave the entry there. " +
@@ -128,7 +106,7 @@ internal fun ApprovalSheetContent(approval: PairingModel.Approval, armed: Boolea
     )
 }
 
-/** The fields that would go, as a sentence starts: "Username, password and notes". */
+/** As a sentence starts: "Username, password and notes". */
 private fun sentence(fields: List<EntryField>): String {
     val names = fields.map(::nameOf).ifEmpty { listOf("only its title") }
     val list = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()

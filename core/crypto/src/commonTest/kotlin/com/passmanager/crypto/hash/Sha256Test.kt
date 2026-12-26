@@ -4,7 +4,7 @@ import com.passmanager.crypto.toHex
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** SHA-256 against FIPS 180-4's example vectors, so every platform actual is proven once. */
+/** FIPS 180-4's example vectors. */
 class Sha256Test {
 
     @Test

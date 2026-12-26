@@ -3,7 +3,7 @@ package com.passmanager.desktop.app
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** What the desktop's answer means, on replies as `gdbus` prints them. */
+/** On replies as `gdbus` prints them. */
 class DesktopLookTest {
 
     private fun reply(scheme: Int) =

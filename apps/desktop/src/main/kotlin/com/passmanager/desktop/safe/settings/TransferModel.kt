@@ -21,19 +21,12 @@ import com.passmanager.vault.VaultSession
 import java.io.File
 import java.io.IOException
 
-/**
- * Export and import: taking the safe off this computer, and putting a backup back.
- *
- * What it holds between two clicks — an export, a previewed import with the file's key — is vault
- * contents held outside the vault, so it is let go of the moment the safe locks. The files
- * themselves are [TransferFile]s in [folder].
- */
+/** Between two clicks it holds vault contents outside the vault, an export or an import with its key, so a lock lets go of them. */
 class TransferModel(
     private val access: VaultAccess,
     private val exportKdf: Argon2Parameters,
-    /** The application's own. */
+    /** For this application's own files. */
     private val folder: File,
-    /** The largest file an import reads (R-IMPORT-02); tests pass a small one. */
     private val maxImportBytes: Int,
     private val chosen: ChosenFiles,
     private val onImported: () -> Unit,
@@ -41,41 +34,32 @@ class TransferModel(
     private val sessions = access.sessions
     private val outcome = access.outcome
 
-    /** Set while a key is being derived, here or by another feature, or a backup is being restored. */
     val busy: Boolean get() = access.deriving || restoring
 
     var restoring by mutableStateOf(false)
         private set
 
-    /** An export, waiting for the owner to choose where it goes. */
     var pendingExport by mutableStateOf<PendingExport?>(null)
         private set
 
-    /** A backup that was chosen, while its passphrase is asked for. */
     private var picked by mutableStateOf<TransferFile?>(null)
 
     val asksPassphrase: Boolean get() = picked != null
 
-    /** What was wrong with the passphrase typed last, for the question that asks for it again (R-FLOW-20). */
+    /** What was wrong with the passphrase typed last. */
     var passphraseProblem by mutableStateOf<String?>(null)
         private set
 
-    /** What the chosen file is called, for the question about its passphrase. */
     var pickedName = ""
         private set
 
-    /** An import that has been read and previewed, waiting to be agreed to or refused. */
     private var pendingImport by mutableStateOf<FileRead?>(null)
 
     val importPreview: ImportPreview? get() = pendingImport?.ready?.preview
 
-    /**
-     * The cost an import file asks for when it is costlier than this app's exports, while the
-     * owner decides whether to spend it (R-IMPORT-03). Null when nothing is being asked.
-     */
+    /** The cost of a file costlier than this app's exports, while the owner decides whether to spend it; else null. */
     val askedCost: Argon2Parameters? get() = asked?.cost
 
-    /** The file and passphrase [askedCost] is about; let go of with the answer or the lock. */
     private var asked by mutableStateOf<Outcome.Asked?>(null)
 
     init {
@@ -110,7 +94,7 @@ class TransferModel(
         )
     }
 
-    /** What [work] makes of a new file, which is let go of if it fails. */
+    /** Closes the file if [work] fails. */
     private inline fun <T> holding(work: (TransferFile) -> T): T {
         val file = TransferFile(folder)
         try {
@@ -121,10 +105,6 @@ class TransferModel(
         }
     }
 
-    /**
-     * Writes the export where the owner chose, and forgets it either way. One that is short of an
-     * attachment says so (R-EXPORT-01): the file is whole and never will itself.
-     */
     fun writeExport(destination: File) {
         val export = pendingExport ?: return
         pendingExport = null
@@ -132,7 +112,7 @@ class TransferModel(
             failed = "The backup couldn't be saved. Choose another place.",
             work = {
                 export.file.use { chosen.write(destination, it::copyTo) }
-                // Thrown so that it is said even on the lock screen: the backup is there by now.
+                // Thrown so that it is said even on the lock screen; the backup is there by now.
                 when (val leftOut = export.attachmentsLeftOut) {
                     0 -> Unit
                     1 -> throw Refusal("Exported to ${destination.name}, without 1 damaged attachment that can't be read.")
@@ -144,24 +124,16 @@ class TransferModel(
         ) { outcome.tell("Exported to ${destination.name}.") }
     }
 
-    /**
-     * Drops an export the owner gave up. It is the whole vault, sealed but decryptable by whoever
-     * knows the passphrase they just typed; there is no reason to keep it.
-     */
     fun discardExport() {
         pendingExport?.file?.close()
         pendingExport = null
     }
 
-    /**
-     * Takes in the file the owner chose, to ask for its passphrase next. What is wrong with it
-     * whatever the passphrase is, is said now: under a passphrase, it reads as if that were wrong
-     * (R-IMPORT-12). One over [maxImportBytes] is refused before it is read (R-IMPORT-02).
-     */
+    /** Refuses now what no passphrase can fix: said later, it would read as a wrong passphrase. */
     fun pickImport(from: File) {
         val open = sessions.session ?: return
         if (busy) return
-        // Another file: what was asked or shown about the one before is over, and its keys go.
+        // The file before this one is over, and its keys go.
         refuseCost()
         discardImport()
         pickedName = from.name
@@ -179,7 +151,7 @@ class TransferModel(
         )
     }
 
-    /** Opens the chosen file and previews what restoring it would do. A mistyped passphrase leaves it for the next. */
+    /** A mistyped passphrase leaves the file for the next try. */
     fun readImport(passphrase: String) {
         val open = sessions.session ?: return
         val file = picked ?: return
@@ -218,12 +190,12 @@ class TransferModel(
         )
     }
 
-    /** A copy, so that what is applied is what was previewed, whatever becomes of [from] in between. */
+    /** A copy, so that what is applied is what was previewed, whatever happens to [from] in between. */
     private fun copy(from: File, to: TransferFile, whileOpen: VaultSession) {
         try {
             val all = from.length() <= maxImportBytes && from.inputStream().use {
                 it.copyAtMost(maxImportBytes) { bytes, count ->
-                    // Or the safe could not be opened again before the copy nobody waits for was over.
+                    // Otherwise the safe could not be opened again until this copy, which nobody waits for, was done.
                     if (whileOpen.isLocked) throw IOException("the safe was locked")
                     to.write(bytes, count)
                 }
@@ -235,11 +207,11 @@ class TransferModel(
         throw Refusal("This file is larger than the ${readableSize(maxImportBytes.toLong())} a backup may be.")
     }
 
-    /** The owner agreed to [askedCost]: derive at exactly that cost, then preview. */
+    /** Derives at exactly [askedCost]. */
     fun agreeToCost() {
         val open = sessions.session ?: return
         val agreed = asked ?: return
-        // The passphrase is erased by the work it is handed to, so it is handed over only when that runs.
+        // Only the derivation erases the passphrase, so it is handed over only when that will run.
         if (busy) return
         asked = null
         access.derive(
@@ -258,7 +230,7 @@ class TransferModel(
         )
     }
 
-    /** The owner declined, or the safe locked: nothing is derived and the passphrase goes. */
+    /** Also when the safe locks: the passphrase goes. */
     fun refuseCost() {
         asked?.letGo()
         asked = null
@@ -269,7 +241,7 @@ class TransferModel(
         if (read !is ImportRead.Ready && read != ImportRead.WrongPassphrase) import.letGo()
         when (read) {
             is ImportRead.Ready -> pendingImport = import
-            // An edited file gets the same answer, for the same reason as an unlock.
+            // An edited file gets the same answer.
             ImportRead.WrongPassphrase -> {
                 picked = import.file
                 passphraseProblem = "That passphrase doesn't open this file."
@@ -278,25 +250,22 @@ class TransferModel(
                 "This file is missing attachments it says it carries, so restoring it would quietly " +
                     "lose them. Use an unaltered copy.",
             )
-            // pickImport let none of the first three through, and agreeToCost asks for no other cost
-            // than the one shown; said rather than ignored all the same.
+            // Not expected here: pickImport refuses the first three, and agreeToCost agrees to the cost that was shown.
             is ImportRead.Damaged, is ImportRead.Unsupported, ImportRead.NotAVault, is ImportRead.NeedsConsent ->
                 outcome.refuse(Unreadable)
         }
     }
 
     /**
-     * Merges the previewed backup into the safe. Derives nothing and takes no turn, so the safe can
-     * be locked and opened, and entries saved, while the attachments are still being written;
-     * closing the window waits for them (R-IMPORT-08).
+     * Derives nothing and takes no turn, so the safe can be locked and entries saved while attachments are still being
+     * written. Closing the window waits for them.
      */
     fun applyImport() {
         val import = pendingImport ?: return
-        // Kept for the next click rather than dropped while other work is under way.
         if (busy) return
         pendingImport = null
-        // One that changes nothing here still leaves which entries it knows to be deleted, so that an
-        // older backup doesn't bring them back. That is no restore, and nothing is said of it.
+        // An import that changes nothing still brings which entries were deleted, so that an older backup cannot bring them back.
+        // That is no restore, so nothing is said.
         val restores = import.ready?.preview?.isEmpty == false
         restoring = restores
         access.write(
@@ -331,10 +300,9 @@ class TransferModel(
         }
     }
 
-    /** There while attachments are missing: a restore is writing them, or one ended before they were all in. */
+    /** Exists while attachments are missing: a restore is running, or one was cut off. */
     private val unfinished = File(folder, "restore.unfinished")
 
-    /** Says once that the last restore ended before every attachment was in (R-IMPORT-10). */
     fun sayIfCutOff() {
         if (!restoring && unfinished.delete()) {
             outcome.refuse(
@@ -344,7 +312,6 @@ class TransferModel(
         }
     }
 
-    /** The owner gave the import up, or the safe locked. */
     fun discardImport() {
         picked?.close()
         picked = null
@@ -353,7 +320,6 @@ class TransferModel(
         pendingImport = null
     }
 
-    /** What trying a passphrase came to: the file asks for a costlier unlock first, or it was read. */
     private sealed interface Outcome {
         class Asked(val cost: Argon2Parameters, val file: TransferFile, val passphrase: Secret) : Outcome {
             fun letGo() {
@@ -365,16 +331,15 @@ class TransferModel(
     }
 }
 
-/** Why no passphrase makes [file] a backup to restore, or null when one could. */
+/** Why no passphrase can open [file]; null when one could. */
 private fun unusable(file: VaultParse): String? = when (file) {
     is VaultParse.Sealed -> null
-    // Where and how it is damaged is the parser's, for a log; the owner can do nothing with a byte offset.
     is VaultParse.Damaged -> "This file is damaged, so it can't be restored."
     is VaultParse.Unsupported -> "This file was written by a newer version of PassManager. Update the app to open it."
     VaultParse.NotAVault -> "That file isn't a PassManager backup."
 }
 
-/** What reading a backup came to, and the file, which is read again when it is applied. */
+/** The file is read again when the import is applied. */
 private class FileRead(val read: ImportRead, val file: TransferFile) {
     val ready: ImportRead.Ready? get() = read as? ImportRead.Ready
 
@@ -384,7 +349,6 @@ private class FileRead(val read: ImportRead, val file: TransferFile) {
     }
 }
 
-/** A backup that is made, and how many damaged attachments it is without. */
 class PendingExport(val file: TransferFile, val attachmentsLeftOut: Int)
 
 private const val Unreadable = "That file couldn't be read."

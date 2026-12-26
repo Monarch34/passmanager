@@ -34,10 +34,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The model hands vault work to its worker and comes back at once. The worker here runs
- * nothing until the test says so: that is what a slow phone looks like from the drawing thread.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class OffTheDrawingThreadTest {

@@ -8,29 +8,20 @@ import com.passmanager.crypto.kdf.Argon2Parameters
 import com.passmanager.desktop.safe.session.VaultAccess
 import com.passmanager.vault.UnlockResult
 
-/**
- * Creating the safe, opening it, and starting over. What a derivation produces is handed to the
- * session holder, which keeps it.
- */
 class UnlockModel(
     private val access: VaultAccess,
     private val kdf: Argon2Parameters,
     private val onOpened: () -> Unit,
-    /** The vault may have come or gone, and is not open: whether there is one is asked of the disk again. */
+    /** There may or may not be a vault now; the disk is asked again. */
     private val onClosed: () -> Unit,
 ) {
     private val sessions = access.sessions
 
-    /** The screen says so, and takes no second passphrase meanwhile. */
     val busy: Boolean get() = access.deriving
 
     val failure: String? get() = access.outcome.failure
 
-    /**
-     * An older copy of the vault than this machine last opened, opened by the passphrase and
-     * waiting for the owner to say whether to use it (ADR-0014 §3, R-VAULT-14). Nothing is
-     * written while it waits; a lock refuses it.
-     */
+    /** Opened by the passphrase and waiting for the owner's answer. Nothing is written meanwhile; a lock refuses it. */
     var olderCopy by mutableStateOf<UnlockResult.Older?>(null)
         private set
 
@@ -56,7 +47,7 @@ class UnlockModel(
         done = ::answer,
     )
 
-    /** Opens the older copy the owner chose: this machine remembers it as the newest now. */
+    /** This machine then remembers the older copy as the newest. */
     fun openOlderCopy() {
         val older = olderCopy ?: return
         olderCopy = null
@@ -68,16 +59,12 @@ class UnlockModel(
         )
     }
 
-    /** Leaves the older copy locked; nothing was written. */
+    /** Nothing was written. */
     fun keepOlderCopyLocked() {
         olderCopy?.keepLocked()
         olderCopy = null
     }
 
-    /**
-     * Deletes the vault, which is the only honest answer to a forgotten passphrase: nothing
-     * here can open one without its key.
-     */
     fun startOver() {
         access.outcome.clear()
         sessions.destroy()
@@ -91,12 +78,8 @@ class UnlockModel(
         when (result) {
             is UnlockResult.Unlocked -> if (sessions.open(result, sessions.ticket())) onOpened()
             is UnlockResult.Older -> olderCopy = result
-            // Wrong passphrase and a tampered file are one outcome, and saying so is the
-            // point: claiming to know which would tell an attacker whether their forgery
-            // was structurally correct.
+            // A wrong passphrase and a tampered file are one answer: telling them apart would tell a forger that the file was sound.
             UnlockResult.WrongPassphrase -> access.outcome.refuse("That passphrase doesn't open this safe.")
-            // Where and how it is damaged is the parser's, for a log; the owner can do nothing
-            // with a byte offset.
             is UnlockResult.Damaged -> access.outcome.refuse("The safe's file is damaged, so it can't be opened.")
             is UnlockResult.Unsupported ->
                 access.outcome.refuse("This safe was written by a newer version of PassManager. Update the app to open it.")
@@ -105,7 +88,7 @@ class UnlockModel(
         }
     }
 
-    /** What arrived after a lock keeps no key. */
+    /** A result that arrives after a lock keeps no key. */
     private fun letGo(result: UnlockResult) {
         when (result) {
             is UnlockResult.Unlocked -> result.session.lock()

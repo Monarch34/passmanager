@@ -38,6 +38,7 @@ import com.passmanager.app.unlock
 import com.passmanager.domain.item.ItemCategory
 import com.passmanager.domain.item.ItemId
 import com.passmanager.domain.item.ItemPayload
+import com.passmanager.domain.item.SecretText
 import com.passmanager.domain.item.VaultItem
 import com.passmanager.flows.AppHost
 import com.passmanager.robots.buttonNamed
@@ -59,13 +60,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * What is typed into the editor, and the files picked for it, outlive the screen that shows
- * them (R-FLOW-12). Two things build that screen again while the editor is still open: Android
- * builds the whole activity again when the phone is turned, the font size changes or the theme
- * does, and a window that grows wide enough for two panes draws the editor in the pane beside
- * the list instead of across the window. Both are played here with the same [AppModel], which
- * is what survives the first in the application. The window is wide; the application is drawn
- * in a narrow part of it until a test lets it have the whole width.
+ * Two things build the editor's screen again while it is open: Android builds the whole activity again, or the
+ * window grows to two panes. Both are played with the same [AppModel]. The window is wide, and the
+ * application is drawn in a narrow part of it at first.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk], qualifiers = "w1000dp-h891dp")
@@ -75,7 +72,7 @@ class EditorDraftTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** Names a picked file the way a document provider does: by the last part of its address. */
+    /** Names a file by the last part of its address. */
     class PickedFiles : ContentProvider() {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor =
@@ -108,7 +105,7 @@ class EditorDraftTest {
         return app
     }
 
-    /** What Android does to the screen on a turn, a new font size or a new theme. */
+    /** As after a new font size or theme. */
     private fun buildTheScreenAgain() {
         drawn = false
         rule.waitForIdle()
@@ -150,7 +147,7 @@ class EditorDraftTest {
 
         width = Wide
         rule.waitForIdle()
-        // The list beside the editor is what says the window now has two panes.
+        // Only two panes show the list beside the editor.
         rule.onNodeWithText("Your vault is empty").assertIsDisplayed()
         rule.onNode(textFieldNamed("Title")).performScrollTo().assert(hasText("GitHub"))
         app.edit.save()
@@ -204,6 +201,38 @@ class EditorDraftTest {
         rule.waitForIdle()
 
         rule.onNode(textFieldNamed("Title")).performScrollTo().assert(hasText("GitHub"))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h500dp")
+    fun `R-FLOW-42 why nothing was saved is said where it is seen from the end of the form`() {
+        val app = openEditor(ItemCategory.LOGIN)
+        val netflix = VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, ItemPayload.Login("Netflix", password = SecretText.of("old")))
+        app.model.save(netflix)
+        app.model.open(Route.Editor(netflix.id.value))
+        rule.waitForIdle()
+        app.model.save(netflix.copy(payload = ItemPayload.Login("Netflix", password = SecretText.of("new"))))
+        rule.onNode(buttonNamed("Add file")).performScrollTo()
+        app.edit.save()
+
+        rule.onNodeWithText("This entry was changed while you were editing it", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `R-FLOW-42 what was typed is still there when the entry is deleted and Save brings it back`() {
+        val app = openEditor(ItemCategory.LOGIN)
+        val netflix = VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, ItemPayload.Login("Netflix", password = SecretText.of("old")))
+        app.model.save(netflix)
+        app.model.open(Route.Editor(netflix.id.value))
+        rule.waitForIdle()
+        app.edit.title("Netflix family")
+
+        app.model.itemsModel.delete(netflix.id)
+        rule.waitForIdle()
+        rule.onNode(textFieldNamed("Title")).performScrollTo().assert(hasText("Netflix family"))
+        app.edit.save()
+
+        assertEquals(netflix.id, assertNotNull(app.saved("Netflix family")).id)
     }
 
     @Test

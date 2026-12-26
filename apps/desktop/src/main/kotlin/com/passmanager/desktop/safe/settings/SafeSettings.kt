@@ -39,11 +39,6 @@ import com.passmanager.desktop.ui.components.SheetConfirm
 import com.passmanager.vault.ImportPreview
 import kotlinx.coroutines.delay
 
-/**
- * What the settings page offers for the open safe: its passphrase, and its backups. A question
- * about a passphrase that opens something stays up until that is tried, so a mistyped one is put
- * right where it was typed (R-FLOW-20).
- */
 @Composable
 fun SafeSettings(model: SafeSettingsModel) {
     var changing by remember { mutableStateOf(false) }
@@ -55,18 +50,15 @@ fun SafeSettings(model: SafeSettingsModel) {
             "Your entries stay as they are.",
             enabled = !model.busy,
         ) {
-            // What failed before a question was asked is not about its answer.
             model.dismissFailure()
             changing = true
         }
     }
     Transfer(model.transfer, working = model.busy && !changing && !model.transfer.asksPassphrase)
 
-    // The current one is asked for even though the vault is already open: an unlocked computer
-    // left on a desk must not be enough to lock its owner out.
+    // Asked although the vault is open: a computer left unlocked must not be enough to lock its owner out.
     if (changing) {
-        // What fails is about the open question only once its answer has been tried. A restore that ends
-        // badly meanwhile is said over the page, when the question is gone (R-FLOW-20).
+        // Until an answer was tried, a failure is about something else, such as a restore that is still running.
         var tried by remember { mutableStateOf(false) }
         PassphraseSheet(
             title = "Change passphrase",
@@ -100,7 +92,6 @@ fun SafeSettings(model: SafeSettingsModel) {
     }
 }
 
-/** A row that opens something: its words, and a chevron that says it goes somewhere. */
 @Composable
 private fun NavigationRow(title: String, subtitle: String, enabled: Boolean = true, onClick: () -> Unit) {
     PanelRow(onClick = if (enabled) onClick else null) {
@@ -114,18 +105,11 @@ private fun NavigationRow(title: String, subtitle: String, enabled: Boolean = tr
     }
 }
 
-/**
- * Taking a copy off this computer, and putting one back — which is also how a vault from the
- * phone arrives here. Both sit under one heading because they are two directions of the same
- * thing.
- */
 @Composable
 private fun Transfer(model: TransferModel, working: Boolean) {
     val frame = LocalWindowFrame.current
     var exporting by remember { mutableStateOf(false) }
 
-    // The bytes exist before a destination does, so where to put them is asked the moment
-    // they are ready rather than before the passphrase has even been typed.
     LaunchedEffect(model.pendingExport) {
         if (model.pendingExport != null) {
             val target = FileDialogs.save(frame, "Save the export", "PassManager.pmvault")
@@ -148,7 +132,7 @@ private fun Transfer(model: TransferModel, working: Boolean) {
         ) { FileDialogs.open(frame, "Choose a backup file")?.let(model::pickImport) }
     }
 
-    // What is over in a moment gets no line: it would push the page down and up again.
+    // Work that ends quickly shows no line, which would move the page down and up again.
     val lasting by produceState(false, working) {
         value = false
         if (working) {
@@ -157,7 +141,7 @@ private fun Transfer(model: TransferModel, working: Boolean) {
         }
     }
     if (working && lasting) {
-        // The page may end above it: what is happening is said where it is seen.
+        // The page may end above it.
         val line = remember { BringIntoViewRequester() }
         LaunchedEffect(Unit) { line.bringIntoView() }
         Column(
@@ -204,7 +188,7 @@ private const val LastingAfterMs = 300L
 
 private const val KibPerMib = 1024
 
-/** A file that asks for a costlier unlock than this app's own exports (R-IMPORT-03). Nothing has been derived yet. */
+/** Nothing has been derived yet. */
 @Composable
 internal fun CostlyImportSheet(memoryMib: Int, passes: Int, onCancel: () -> Unit, onOpen: () -> Unit) {
     val export = Argon2Parameters.Export
@@ -219,7 +203,6 @@ internal fun CostlyImportSheet(memoryMib: Int, passes: Int, onCancel: () -> Unit
     )
 }
 
-/** Attachments the file carries that will not be imported because they no longer open (R-IMPORT-04). */
 @Composable
 private fun DamagedAttachments(count: Int) {
     if (count == 0) return
@@ -234,7 +217,6 @@ private fun DamagedAttachments(count: Int) {
     )
 }
 
-/** What the file holds otherwise than the safe, which restoring it leaves as it is (R-IMPORT-11). */
 private fun leftAsItIs(newerHere: Int, deletedHere: Int): List<String> = listOfNotNull(
     when (newerHere) {
         0 -> null
@@ -253,7 +235,6 @@ private fun Quiet(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** What agreeing would do, before it is done. */
 @Composable
 private fun ImportSheet(model: TransferModel, preview: ImportPreview) {
     if (preview.isEmpty) {
@@ -261,7 +242,6 @@ private fun ImportSheet(model: TransferModel, preview: ImportPreview) {
             title = "Nothing to restore",
             onCancel = model::discardImport,
             content = {
-                // Nothing left as it is and nothing damaged: only then is all of the file here.
                 if (preview.newerHere + preview.deletedHere + preview.attachmentsDamaged == 0) {
                     Quiet("Everything in this file is already in your safe.")
                 }
@@ -289,8 +269,7 @@ private fun ImportSheet(model: TransferModel, preview: ImportPreview) {
                 }
             }
             if (preview.removed.isNotEmpty()) {
-                // Named rather than counted. This is the only outcome that destroys something
-                // already here, and there is no undo anywhere in this app.
+                // Named, not counted: only this destroys something already here, and it cannot be undone.
                 Text(
                     "Deleted in the backup, so they'll be deleted here too: " +
                         preview.removed.joinToString(", ") { it.payload.title } + ".",

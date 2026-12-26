@@ -10,6 +10,8 @@ import com.passmanager.desktop.tools.Fixtures
 import com.passmanager.desktop.tools.PressedScreen
 import com.passmanager.desktop.tools.idOf
 import com.passmanager.link.LinkSettings
+import java.awt.datatransfer.Clipboard
+import java.awt.datatransfer.DataFlavor
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +20,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 
-/** The window's top row, pressed as a person presses it. */
 class AppShellTest {
 
     private var locked = 0
@@ -33,7 +34,6 @@ class AppShellTest {
     private val safe = Fixtures.openVault(vault = Fixtures.holder(store))
     private val settings = AppSettings(DesktopPreferences.inMemory()).also { it.localSafeEnabled = true }
 
-    /** The whole window, the local safe in it. */
     private fun window(height: Int = 640): PressedScreen {
         val link = link()
         return PressedScreen(720, height) { AppShell(link, safe, settings, Fixtures.About, onLock = { locked++ }, state) }
@@ -42,7 +42,6 @@ class AppShellTest {
     private fun link() =
         LinkSessionModel(Fixtures.clipboard(), { LinkSettings() }, addresses = { emptyList() }, main = Dispatchers.Unconfined)
 
-    /** The window, with the local safe asking whether to delete an entry. */
     private fun asking(): PressedScreen {
         safe.navigation.open(safe.idOf("GitHub"))
         val screen = window()
@@ -86,6 +85,46 @@ class AppShellTest {
             screen.key(Key.Escape)
             assertEquals("Passphrase", screen.focused(), "the safe was not deleted")
         }
+    }
+
+    /** Marks all of [field] and copies it with the keyboard; what was copied, if it was as a secret. */
+    private fun copiedFrom(field: String, open: PressedScreen.() -> Unit): String {
+        val board = Clipboard("test")
+        val vault = Fixtures.openVault(vault = Fixtures.holder(clipboard = Fixtures.clipboard(board)))
+        vault.navigation.open(vault.idOf("GitHub"))
+        PressedScreen(720, 1400) { AppShell(link(), vault, settings, Fixtures.About, onLock = {}, state) }.use {
+            it.open()
+            it.focus(field)
+            it.paste("plum-orbit")
+            it.key(Key.A, ctrl = true)
+            it.key(Key.C, ctrl = true)
+        }
+        assertTrue(board.availableDataFlavors.any { it.subType == "x-passmanager-secret" }, "$field was not copied as a secret")
+        return board.getData(DataFlavor.stringFlavor) as String
+    }
+
+    @Test
+    fun `R-CLIPBOARD-06 a password copied with the keyboard while it is edited is copied as a secret`() {
+        val copied = copiedFrom("Password") {
+            click("Edit")
+            click("Show the password")
+        }
+        assertTrue("plum-orbit" in copied)
+    }
+
+    @Test
+    fun `R-CLIPBOARD-06 notes copied with the keyboard while they are edited are copied as a secret`() {
+        assertTrue("plum-orbit" in copiedFrom("Notes") { click("Edit") })
+    }
+
+    @Test
+    fun `R-CLIPBOARD-06 a passphrase copied with the keyboard while it is typed is copied as a secret`() {
+        state.settingsOpen = true
+        val copied = copiedFrom("New passphrase") {
+            click("Change passphrase")
+            click("Show the passphrases")
+        }
+        assertEquals("plum-orbit", copied)
     }
 
     @Test

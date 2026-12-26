@@ -6,12 +6,8 @@ import androidx.fragment.app.FragmentActivity
 import javax.crypto.Cipher
 
 /**
- * Shows the system's biometric sheet and hands back the cipher it authenticated.
- *
- * The cipher goes in and the cipher comes back out, because that is the whole point: the
- * object returned by the system is the only one the Keystore will let do any work. Passing a
- * boolean "it worked" back instead would be an authentication this code could be tricked
- * into skipping.
+ * Hands back the cipher the system authenticated, since only that one can be used; a plain "it worked"
+ * would prove nothing. [onFailure] gets null when there is nothing to say, as after a cancel.
  */
 fun FragmentActivity.promptForCipher(
     cipher: Cipher,
@@ -31,23 +27,20 @@ fun FragmentActivity.promptForCipher(
             }
 
             override fun onAuthenticationError(code: Int, message: CharSequence) {
-                // Cancelling is not a failure worth reporting back; the user closed a sheet.
                 val cancelled = code == BiometricPrompt.ERROR_USER_CANCELED ||
                     code == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                     code == BiometricPrompt.ERROR_CANCELED
                 onFailure(if (cancelled) null else message.toString())
             }
 
-            // onAuthenticationFailed fires for a finger the sensor did not recognise. The
-            // sheet stays up and says so itself, so there is nothing useful to add here.
+            // onAuthenticationFailed, for a finger not recognised, is left out: the sheet stays up and says so.
         },
     )
 
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
         .setSubtitle(subtitle)
-        // Strong biometrics only. Allowing the device credential would accept the PIN, which
-        // is not this vault's passphrase.
+        // Not the device credential: the phone's PIN must not open the vault.
         .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
         .setNegativeButtonText(cancel)
         .setConfirmationRequired(false)

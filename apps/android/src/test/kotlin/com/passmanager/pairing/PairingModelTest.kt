@@ -7,6 +7,7 @@ import com.passmanager.domain.item.SecretText
 import com.passmanager.domain.item.VaultItem
 import com.passmanager.link.DesktopLink
 import com.passmanager.link.LinkCatalog
+import com.passmanager.link.LinkSettings
 import com.passmanager.link.noise.Sas
 import com.passmanager.link.wire.EntryField
 import kotlinx.coroutines.CoroutineScope
@@ -22,12 +23,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/**
- * The model the screens read, driven from a scanned QR to a locked vault against the real
- * desktop machine over loopback. What is proven here is what the owner is shown and asked:
- * the right screen at each step, the entry named from the phone's own vault, and the two ways
- * a request is refused without anyone being asked.
- */
+/** Against the real desktop machine, over loopback. */
 class PairingModelTest {
 
     private fun item(payload: ItemPayload) = VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, payload = payload)
@@ -36,19 +32,26 @@ class PairingModelTest {
     private val bank = item(ItemPayload.Bank("Demo Bank", password = SecretText.of("1234-abcd")))
     private val note = item(ItemPayload.Note("Wi-Fi", notes = SecretText.of("not for the desktop")))
 
-    /** An entry whose attachments take their time to be counted: a test gives the number to [counted]. */
+    /** The entry whose attachments are counted only when a test calls [counted]. */
     private var slow: VaultItem? = null
     @Volatile
     private var counted: ((Int) -> Unit)? = null
 
+    @Volatile
+    private var uses = 0
+
     private val vault = ArrayList(listOf(github, note, bank))
     private var desktop = SocketDesktop()
-    private val model = PairingModel(
+    private var hurried = LinkSettings()
+    private val model by lazy { PairingModel(
         vault = { vault.toList() },
         dialer = { desktop.dialler() },
         scope = CoroutineScope(Dispatchers.Unconfined),
+        clock = ::elapsedMillis,
         countAttachments = { item, found -> if (item === slow) counted = found else found(if (item === note) 2 else 0) },
-    )
+        onUse = { uses++ },
+        settings = hurried,
+    ) }
 
     @AfterTest
     fun releaseEverything() {
@@ -103,7 +106,7 @@ class PairingModelTest {
             vault = { vault.toList() },
             dialer = { fail("an expired code must not be dialled") },
             scope = CoroutineScope(Dispatchers.Unconfined),
-            clock = { System.currentTimeMillis() + 3_600_000 },
+            timeOfDay = { System.currentTimeMillis() + 3_600_000 },
         )
         late.open()
         assertFalse(late.scanned(desktop.qrText))
@@ -137,6 +140,60 @@ class PairingModelTest {
         assertEquals("hunter2", arrived.password.toByteArray().decodeToString())
         assertEquals(1, model.sent)
         assertEquals("hunter2", github.payload.let { (it as ItemPayload.Login).password.reveal { text -> text } }, "the vault's own copy is untouched")
+    }
+
+    @Test
+    fun `R-FLOW-44 the steps of pairing and a request are use, and a list the computer asks for is not`() {
+        pair()
+        assertEquals(2, uses, "the scan and the code typed at the computer")
+        desktop.await<DesktopLink.Output.Items>()
+        assertEquals(2, uses)
+
+        model.sendWithoutAsking(true)
+        desktop.act { link, now -> link.requestPassword(bank.id.value, now) }
+        desktop.await<DesktopLink.Output.Password>()
+        assertEquals(3, uses)
+    }
+
+    @Test
+    fun `R-FLOW-44 a computer that goes on asking without an answer does not keep the phone in use`() {
+        hurried = LinkSettings(approvalTimeoutMs = 100, passwordCooldownMs = 0)
+        pair()
+        desktop.await<DesktopLink.Output.Items>()
+        fun ask() {
+            desktop.act { link, now -> link.requestPassword(github.id.value, now) }
+            awaitUntil { model.approval != null }
+        }
+        ask()
+        assertEquals(3, uses)
+        awaitUntil { model.approval == null }
+        desktop.await<DesktopLink.Output.Denied>()
+
+        ask()
+        assertEquals(3, uses, "the one before was not answered")
+        awaitUntil { model.approval == null }
+        desktop.await<DesktopLink.Output.Denied>()
+        model.sendWithoutAsking(true)
+        desktop.act { link, now -> link.requestPassword(bank.id.value, now) }
+        desktop.await<DesktopLink.Output.Password>()
+        assertEquals(3, uses, "what is sent by itself is no answer of the owner's")
+        model.sendWithoutAsking(false)
+        ask()
+        model.ownerIsHere()
+        model.deny()
+        desktop.await<DesktopLink.Output.Denied>()
+        ask()
+        assertEquals(4, uses)
+    }
+
+    @Test
+    fun `R-FLOW-44 a request the phone refuses by itself is not use`() {
+        pair()
+        desktop.await<DesktopLink.Output.Items>()
+        vault.remove(github)
+        desktop.act { link, now -> link.requestPassword(github.id.value, now) }
+        desktop.await<DesktopLink.Output.Denied>()
+        assertEquals(2, uses)
     }
 
     @Test
@@ -209,7 +266,6 @@ class PairingModelTest {
 
     @Test
     fun `R-LINK-18 a late count of attachments asks nothing in the next session`() {
-        /** Asks for [item] and gives back the count the phone waits for. */
         fun countFor(item: VaultItem): (Int) -> Unit {
             slow = item
             counted = null
@@ -354,7 +410,6 @@ class PairingModelTest {
         )
     }
 
-    /** What the phone says when pairing ends because the dial [failed]. */
     private fun messageAfter(failed: Dialled.Failed): String {
         val unreaching = PairingModel(
             vault = { vault.toList() },

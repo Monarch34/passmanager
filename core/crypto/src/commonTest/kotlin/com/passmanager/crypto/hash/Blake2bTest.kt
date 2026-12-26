@@ -6,15 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/**
- * BLAKE2b against published digests.
- *
- * These are diagnostics rather than the real gate: Argon2's own vectors exercise BLAKE2b
- * far harder than any of this, and a broken hash cannot produce a correct Argon2 tag. What
- * they buy is a *localised* failure. If the RFC 9106 vector breaks and these pass, the fault
- * is somewhere in Argon2; if these break too, it is here, and that is a much smaller place
- * to look.
- */
+/** Argon2's vectors cover BLAKE2b too; these tell which of the two is broken. */
 class Blake2bTest {
 
     @Test
@@ -35,11 +27,7 @@ class Blake2bTest {
         )
     }
 
-    /**
-     * The digest length is folded into the initial state, so a shorter digest is not a
-     * truncation of a longer one. Reading the first 32 bytes of BLAKE2b-512 and calling it
-     * BLAKE2b-256 is a real and easy mistake, and Argon2 depends on it not being made.
-     */
+    /** The digest length is part of the initial state. */
     @Test
     fun `a shorter digest is not a prefix of a longer one`() {
         val short = Blake2b(32).update("abc".encodeToByteArray()).digest().toHex()
@@ -48,11 +36,7 @@ class Blake2bTest {
         assertTrue(!long.startsWith(short), "BLAKE2b-256 came out as a prefix of BLAKE2b-512")
     }
 
-    /**
-     * The absorbing loop must not compress a full buffer until it knows more data follows,
-     * because the final block is compressed with a different flag. Feeding exactly one
-     * block, and one block plus a byte, is where an off-by-one in that rule shows up.
-     */
+    /** A full block may be compressed only once more data follows; the sizes sit around that edge. */
     @Test
     fun `chunking the input does not change the digest`() {
         val input = ByteArray(Blake2b.BlockSize * 3 + 7) { (it * 31 and 0xff).toByte() }

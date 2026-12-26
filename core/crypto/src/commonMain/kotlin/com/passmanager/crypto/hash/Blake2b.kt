@@ -1,17 +1,9 @@
 package com.passmanager.crypto.hash
 
 /**
- * BLAKE2b (RFC 7693), unkeyed, with a caller-chosen digest length of 1..64 bytes.
+ * BLAKE2b (RFC 7693), unkeyed; Argon2 needs it and no platform offers it.
  *
- * This is the one hash in the module that is not taken from the platform, because no
- * platform offers it: BLAKE2b exists here only because Argon2 is defined in terms of it.
- * It is `internal` for the same reason — nothing outside this module should be reaching for
- * a hash function, and everything that needs one has a named construction to call instead.
- *
- * The state is streaming rather than a single `hash(bytes)` call. Argon2's initial hash
- * covers eleven separate values including the password, and building one concatenated
- * array first would mean an extra copy of the password on the heap that nothing can then
- * find to erase.
+ * It is streaming so that Argon2 never concatenates its inputs into another copy of the password.
  */
 internal class Blake2b(private val digestSize: Int) {
 
@@ -19,13 +11,9 @@ internal class Blake2b(private val digestSize: Int) {
     private val block = ByteArray(BlockSize)
     private var blockFilled = 0
 
-    /**
-     * Bytes absorbed so far. RFC 7693 specifies a 128-bit counter; the high half is always
-     * zero here, since the longest input this module ever hashes is a 1 KiB Argon2 block.
-     */
+    /** Bytes absorbed. The high half of RFC 7693's 128-bit counter is always zero here. */
     private var counter = 0L
 
-    /** Reused across compressions so that hashing allocates nothing per block. */
     private val v = LongArray(16)
     private val m = LongArray(16)
 
@@ -34,8 +22,7 @@ internal class Blake2b(private val digestSize: Int) {
             "BLAKE2b digest size $digestSize is outside 1..$MaxDigestSize"
         }
         Iv.copyInto(h)
-        // Parameter block, folded into h[0]: digest length, key length (zero: unkeyed),
-        // fanout 1 and depth 1 for sequential hashing.
+        // The parameter block: digest length, no key, fanout 1 and depth 1.
         h[0] = h[0] xor 0x0101_0000L xor digestSize.toLong()
     }
 
@@ -43,9 +30,7 @@ internal class Blake2b(private val digestSize: Int) {
         var read = offset
         var remaining = length
         while (remaining > 0) {
-            // Compressed only once it is known that more data follows, because the final
-            // block must be compressed with the last-block flag set and there is no way to
-            // tell in advance which block that will be.
+            // Compressed only when more data follows: the last block needs its own flag.
             if (blockFilled == BlockSize) {
                 counter += BlockSize
                 compress(last = false)
@@ -60,9 +45,7 @@ internal class Blake2b(private val digestSize: Int) {
         return this
     }
 
-    /**
-     * Finishes the hash. The instance is spent afterwards; call it once.
-     */
+    /** Call once: the instance is spent afterwards. */
     fun digest(): ByteArray {
         counter += blockFilled.toLong()
         block.fill(0, blockFilled, BlockSize)
@@ -86,11 +69,9 @@ internal class Blake2b(private val digestSize: Int) {
         for (i in 0 until 8) v[i] = h[i]
         for (i in 0 until 8) v[8 + i] = Iv[i]
         v[12] = v[12] xor counter
-        // v[13] would take the counter's high half, which is always zero here.
         if (last) v[14] = v[14].inv()
 
         for (round in 0 until Rounds) {
-            // Twelve rounds over ten permutations: the last two reuse the first two.
             val s = Sigma[round % Sigma.size]
             mix(0, 4, 8, 12, m[s[0]], m[s[1]])
             mix(1, 5, 9, 13, m[s[2]], m[s[3]])
@@ -122,7 +103,6 @@ internal class Blake2b(private val digestSize: Int) {
 
         private const val Rounds = 12
 
-        /** The SHA-512 initialisation vector, which BLAKE2b shares. */
         private val Iv = longArrayOf(
             0x6a09e667f3bcc908uL.toLong(), 0xbb67ae8584caa73buL.toLong(),
             0x3c6ef372fe94f82buL.toLong(), 0xa54ff53a5f1d36f1uL.toLong(),

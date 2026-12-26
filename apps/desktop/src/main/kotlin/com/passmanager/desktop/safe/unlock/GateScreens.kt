@@ -37,11 +37,6 @@ import com.passmanager.desktop.ui.components.rememberChosenPassphrase
 import com.passmanager.desktop.ui.components.rememberFirstField
 import com.passmanager.domain.password.PassphrasePolicy
 
-/**
- * The frame every screen in front of the safe shares: the mark, a heading, a sentence, and a
- * card no wider than a form should be, centred in whatever the window is. A gate is the same
- * size on a laptop and on a 4K monitor; only the canvas around it grows.
- */
 @Composable
 private fun Gate(
     heading: String,
@@ -118,8 +113,6 @@ fun CreateVaultScreen(model: UnlockModel) {
             focusRequester = chosen.againFocus,
             onSubmit = ::submit,
         )
-        // Said once, plainly, before there is anything to lose. It is not a warning about a
-        // risky option; it is how the design works.
         Text(
             "If you forget it, the safe can't be opened. There is no reset.",
             style = MaterialTheme.typography.bodySmall,
@@ -130,11 +123,7 @@ fun CreateVaultScreen(model: UnlockModel) {
     }
 }
 
-/**
- * The vault the passphrase opened is an older copy than this computer last opened (ADR-0014
- * §3, R-VAULT-14). Asked here, in the window, before anything is written: keeping it locked is
- * the first answer because an older copy nobody expected is a copy somebody put back.
- */
+/** Asked before anything is written. Keeping it locked comes first: an older copy nobody expected was put there by someone. */
 @Composable
 fun OlderCopyScreen(generation: Long, remembered: Long, onKeepLocked: () -> Unit, onOpen: () -> Unit) {
     Gate(
@@ -212,11 +201,7 @@ fun LockScreen(model: UnlockModel) {
     }
 }
 
-/**
- * What is left to somebody who cannot type the passphrase, as on the phone. Deleting asks for a word
- * to be typed, unlike any other question here: it takes everything at once, it cannot be undone, and
- * it stands on the one screen anybody at the computer can reach.
- */
+/** Asks for a typed word: it deletes everything, cannot be undone, and anybody at the computer can reach this screen. */
 @Composable
 private fun ForgottenSheet(onDelete: () -> Unit, onCancel: () -> Unit) {
     var typed by remember { mutableStateOf("") }
@@ -234,7 +219,7 @@ private fun ForgottenSheet(onDelete: () -> Unit, onCancel: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Enter does nothing here: deleting is the button's alone.
+            // Enter does nothing here; only the button deletes.
             PanelField("Type “$DeleteWord” to delete it", typed, { typed = it })
         },
         actions = {

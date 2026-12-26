@@ -12,6 +12,7 @@ import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
+import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -20,23 +21,8 @@ import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 
 /**
- * The vault file, in the application's own data directory.
- *
- * **The write is atomic and durable, in that order.** A password manager that loses everything
- * usually loses it to a torn write, so the new vault is written whole to a temporary file,
- * forced to the disk, and only then moved over the old one with an atomic rename. A crash at
- * any point leaves either the previous vault or the new one, never a partial file.
- *
- * The directory entry is forced too. A rename can be lost to a power failure that the file's
- * own contents survived, which would leave the vault at its previous version with no
- * indication why. Windows cannot open a directory as a channel, so that step is best-effort
- * and its failure is swallowed: the vault has already been written and renamed by then, and
- * refusing the whole save because a durability hint was rejected would turn a weaker
- * guarantee into no save at all.
- *
- * Files are created owner-only (`rw-------`) where the filesystem has POSIX permissions. The
- * contents are sealed anyway; this keeps the file's existence and size from being another
- * user's business.
+ * The new vault is written whole to a temporary file, forced to the disk, then renamed over the old one: after a crash
+ * there is the old vault or the new one, never half of one.
  */
 class JvmVaultFileStore(directory: File, private val name: String = VaultName) : VaultFileStore {
 
@@ -46,7 +32,8 @@ class JvmVaultFileStore(directory: File, private val name: String = VaultName) :
 
     override fun exists(): Boolean = file.isFile
 
-    override fun read(): ByteArray = file.readBytes()
+    // Not File.readBytes: on Windows that keeps the file from being replaced meanwhile.
+    override fun read(): ByteArray = Files.readAllBytes(file.toPath())
 
     override fun write(bytes: ByteArray) {
         directory.mkdirs()
@@ -60,11 +47,7 @@ class JvmVaultFileStore(directory: File, private val name: String = VaultName) :
         syncDirectory(directory)
     }
 
-    /**
-     * `vault.lock`, held with an OS file lock that the OS drops if the process dies, so a crash
-     * never leaves the vault locked. A second holder in this same process gets
-     * `OverlappingFileLockException` from the JVM rather than a wait; that counts as held.
-     */
+    /** The OS drops the lock if the process dies. A holder in this same process counts as held, not as an error. */
     override fun lock(timeoutMillis: Long): VaultLockAttempt {
         directory.mkdirs()
         createOwnerOnlyIfMissing(lockFile)
@@ -88,13 +71,13 @@ class JvmVaultFileStore(directory: File, private val name: String = VaultName) :
                 Thread.sleep(LockRetryMillis)
             }
         } catch (e: Exception) {
-            // An I/O error or an interrupt while waiting: nothing is held, so nothing stays open.
+            // Nothing is held, so nothing stays open.
             channel.close()
             throw e
         }
     }
 
-    /** A writer that died mid-write leaves its temporary file; only the lock holder may remove it. */
+    /** Only the lock's holder may call this: another writer's temporary file may still be in use. */
     private fun sweepTemporaries() {
         directory.listFiles { _, name -> name.startsWith("${this.name}.") && name.endsWith(TemporarySuffix) }
             ?.forEach { it.delete() }
@@ -107,7 +90,7 @@ class JvmVaultFileStore(directory: File, private val name: String = VaultName) :
         }
     }
 
-    /** `vault.pmvault.<16 hex>.writing`: a writer's own name, so no other writer can replace it. */
+    /** Random, so that no other writer can replace it. */
     private fun temporaryName(): String {
         val id = ByteArray(TemporaryIdBytes).also(random::nextBytes)
         return name + "." + id.joinToString("") { "%02x".format(it) } + TemporarySuffix
@@ -124,21 +107,17 @@ class JvmVaultFileStore(directory: File, private val name: String = VaultName) :
     }
 }
 
-/** The safe: its file and the second one beside it (R-VAULT-19). */
+/** The safe's file and its second copy. */
 fun vaultFiles(directory: File) =
     VaultKeptTwice(JvmVaultFileStore(directory), JvmVaultFileStore(directory, "$VaultName.copy"))
 
-/** What begins with this and a dot is the safe's too: whoever holds its lock clears what a dead writer of either file left. */
+/** The copy's name starts with this and a dot, so whoever holds the lock also sweeps what a dead writer of the copy left. */
 private const val VaultName = "vault.pmvault"
 
-/**
- * The write protocol shared by the vault and the attachments: whole file to a temporary name,
- * forced to the device, then renamed over the destination.
- */
 internal fun writeAtomically(temporary: File, destination: File, bytes: ByteArray) =
     writeAtomically(temporary, destination) { it.write(bytes) }
 
-/** The same, for a file handed over a piece at a time. */
+/** Forces [temporary] to the disk before the rename, so that a crash leaves the old file or the new one. */
 internal fun writeAtomically(temporary: File, destination: File, content: (OutputStream) -> Unit) {
     temporary.delete()
     createOwnerOnly(temporary)
@@ -149,28 +128,39 @@ internal fun writeAtomically(temporary: File, destination: File, content: (Outpu
         StandardOpenOption.TRUNCATE_EXISTING,
     ).use { channel ->
         content(Channels.newOutputStream(channel))
-        // Ask for the bytes to reach the device, not merely the page cache.
         channel.force(true)
     }
     try {
-        Files.move(
-            temporary.toPath(),
-            destination.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
-        )
+        moveOnceFree(temporary, destination)
     } catch (_: AtomicMoveNotSupportedException) {
-        // A filesystem without atomic rename is not one worth protecting against a torn
-        // write on, but the save should still happen.
+        // No atomic rename on this filesystem; the save should still happen.
         Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 
-/**
- * Forces the directory entry, so a rename survives a power failure and not just the file's
- * contents. Opening a directory for reading is allowed on Linux and macOS and refused on
- * Windows; either way a failure here changes nothing about the bytes already on disk.
- */
+/** Windows refuses while another program, a virus scanner for one, has [destination] open: usually for a moment. */
+private fun moveOnceFree(temporary: File, destination: File) {
+    val deadline = System.nanoTime() + MoveTimeoutNanos
+    while (true) {
+        try {
+            Files.move(
+                temporary.toPath(),
+                destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            return
+        } catch (e: AccessDeniedException) {
+            if (System.nanoTime() >= deadline) throw e
+            Thread.sleep(MoveRetryMillis)
+        }
+    }
+}
+
+private const val MoveTimeoutNanos = 2_000_000_000L
+private const val MoveRetryMillis = 5L
+
+/** Makes a rename survive a power failure. Windows cannot open a directory, so a failure is ignored. */
 internal fun syncDirectory(directory: File) {
     runCatching {
         FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }

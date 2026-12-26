@@ -10,37 +10,30 @@ class LoginForm(
     val kind: Kind,
     /** The most characters its password boxes take, the smallest where they differ; null without a limit. */
     val limit: Int? = null,
-    /**
-     * The boxes of a password being chosen, its repeat included; empty where one is only asked for. A
-     * sign-up form's own passwords; on a page that asks for the old one, the password boxes right under it.
-     */
+    /** The boxes of a password being chosen, its repeat included; empty where one is only asked for. */
     val chosen: List<AutofillId> = emptyList(),
-    /**
-     * The last of [chosen] is unmarked and alone under a password, on a page without a username box: it
-     * is a repeat, the new password or a code. Only what is typed into the two tells.
-     */
+    /** The last of [chosen] is a repeat, the new password or a code. Only what is typed into the two tells. */
     val isLastUnclear: Boolean = false,
 ) {
     enum class Kind { SignIn, SignUp }
 
-    /** Whether a password of [length] is longer than the page takes: the browser cuts it there and tells nobody. */
+    /** The browser cuts a longer password and tells nobody. */
     fun cuts(length: Int): Boolean = limit != null && length > limit
 }
 
 /**
- * The login form of the site the focused field belongs to, or null when there is none to fill. The
- * focus need not be in the form: without an answer for a phone number under the password, Android
- * forgets what was typed above it. Where a page can be read two ways and one of them puts a saved
- * password into the wrong box, there is no form. The exception is a page with just two password boxes,
- * neither marked: they are taken for a password and its repeat, which they mostly are, and both are
- * filled.
+ * The login form of the site the focused field belongs to, or null when there is none to fill. The focus need
+ * not be in the form: without an answer for a field under the password, Android forgets what was typed above it.
+ *
+ * A page that can be read two ways has no form where one of them puts a password into the wrong box. Two
+ * unmarked password boxes are the exception: they are taken for a password and its repeat.
  */
 fun findLoginForm(roots: List<FormNode>): LoginForm? {
     val shown = visibleFields(roots)
     // Two focused fields, one in each of two windows, do not say which page is being filled.
     val focused = shown.singleOrNull { it.focused } ?: return null
     val host = focused.domain?.let(::hostOf) ?: return null
-    // A field's address is its own: a sandboxed frame has none, under a page that has one.
+    // A field's address is its own: a sandboxed frame has none.
     val own = shown.filter { it.scheme.equals("https", ignoreCase = true) && it.domain?.let(::hostOf) == host }
     if (focused !in own) return null
     val fields = own.filter { it.isInput() }
@@ -54,10 +47,7 @@ fun findLoginForm(roots: List<FormNode>): LoginForm? {
     return LoginForm(host, username.id, emptyList(), LoginForm.Kind.SignIn)
 }
 
-/**
- * The fields of the trees, in the order of the page: whatever says its type, a list or a code too. What
- * is inside a hidden node is hidden.
- */
+/** Every field that says its type, in the order of the page. What is inside a hidden node is hidden. */
 private fun visibleFields(roots: List<FormNode>): List<FormNode> {
     val fields = mutableListOf<FormNode>()
     val stack = ArrayDeque(roots.asReversed())
@@ -104,10 +94,9 @@ private fun passwordForm(host: String, fields: List<FormNode>, passwords: List<F
 }
 
 /**
- * Whether the password boxes of a page that asks for no current password belong to one form. A text
- * field between them makes them two, a login and a registration. An unmarked box above the first
- * marked one is where a change-password page asks for the old password. Chrome sends only the focused
- * form, but the fields outside any form element arrive together, as one.
+ * For a page that asks for no current password. A text field between the boxes makes them two forms, and an
+ * unmarked box above a marked one asks for the old password. Chrome sends only the focused form, but fields
+ * outside any form element arrive together, as one.
  */
 private fun areOneForm(fields: List<FormNode>, passwords: List<FormNode>, new: List<FormNode>): Boolean {
     val span = fields.subList(fields.indexOf(passwords.first()), fields.indexOf(passwords.last()) + 1)
@@ -116,9 +105,8 @@ private fun areOneForm(fields: List<FormNode>, passwords: List<FormNode>, new: L
 }
 
 /**
- * The username nearest above [password]: one marked `username`, or else one marked as an email, or
- * else any text field. Another password box ends the search: what is above that one belongs to
- * another form.
+ * The nearest above [password] marked `username`, else as an email, else any text field. Another password box
+ * ends the search: what is above it belongs to another form.
  */
 private fun usernameAbove(fields: List<FormNode>, password: FormNode): FormNode? {
     val above = fields.subList(0, fields.indexOf(password)).takeLastWhile { !it.isPassword() }
@@ -127,7 +115,6 @@ private fun usernameAbove(fields: List<FormNode>, password: FormNode): FormNode?
         ?: above.lastOrNull()
 }
 
-/** Whether a login may be written into this node at all. */
 private fun FormNode.isInput(): Boolean {
     if (id == null) return false
     // A card's security code and a texted code are often drawn as password boxes.
@@ -140,8 +127,8 @@ private fun FormNode.isPassword(): Boolean =
     htmlType == "password" || markings().any { it == CurrentPassword || it == NewPassword }
 
 /**
- * A field marked as a password that shows what is typed. Sites mark ordinary boxes `new-password`
- * to keep browsers from filling them. A `current-password` of type text is a password being shown.
+ * Sites mark ordinary boxes `new-password` to keep browsers from filling them. A `current-password` of type
+ * text is a password being shown.
  */
 private fun FormNode.isDisguised(): Boolean {
     val words = markings()
@@ -152,12 +139,12 @@ private fun FormNode.isDisguised(): Boolean {
     }
 }
 
-/** What the page calls this field: Chrome passes each word of `autocomplete` on as an autofill hint. */
+/** Chrome passes each word of `autocomplete` on as an autofill hint. */
 private fun FormNode.markings(): List<String> = hints.map { it.lowercase() }
 
 /**
- * A login, a registration and a change of password on one page: one, two and three. What has more is
- * no page a login belongs on, and each box goes to Android by its id, in a message of limited size.
+ * A login, a registration and a change of password on one page. Each box goes to Android by its id, in a
+ * message of limited size.
  */
 private const val MostPasswords = 6
 

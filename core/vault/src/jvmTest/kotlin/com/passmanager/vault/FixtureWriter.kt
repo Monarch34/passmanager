@@ -11,9 +11,8 @@ import com.passmanager.format.VaultBody
 import java.io.File
 
 /**
- * Writes the pinned vault and export fixtures into the directory given, refusing to replace
- * any. Not a test: `./gradlew :core:vault:writeVaultFixtures`. FixtureTest is what holds every
- * later build to them (R-VAULT-11).
+ * Writes the pinned fixtures into the given directory and refuses to replace any; FixtureTest reads
+ * them. Run by hand: `./gradlew :core:vault:writeVaultFixtures`.
  */
 fun main(args: Array<String>) {
     FixtureWriter().write(File(args.single()))
@@ -24,10 +23,9 @@ private class FixtureWriter {
     private val minimumArgon2 = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
 
     fun write(outputDir: File) {
-        // Each set is written once, by the build current when it was added, and never again:
-        // a set whose files all exist is skipped, and one partly there is an error.
+        // A set whose files all exist is skipped, and one partly there is an error.
         val first = listOf("v2-device.pmvault", "v2-device.json", "v2-export.pmvault", "v2-export.json")
-        // Schema 2 (ADR-0014): the same device vault, with the body's generation.
+        // The same device vault under schema 2, with the body's generation (ADR-0014).
         val schema2 = listOf("v2-device-schema2.pmvault", "v2-device-schema2.json")
         val pending = listOf(first, schema2).filter { set ->
             val present = set.count { File(outputDir, it).exists() }
@@ -266,7 +264,6 @@ private class FixtureWriter {
             is ItemPayload.Note -> "note"
             is ItemPayload.Identity -> "identity"
         }
-        // Fixture values are synthetic test data; reveal them to write the expected JSON.
         val notesText = payload.notes.reveal { it }
         appendLine("    {")
         appendLine("      \"id\": ${jsonStr(item.id.value)},")

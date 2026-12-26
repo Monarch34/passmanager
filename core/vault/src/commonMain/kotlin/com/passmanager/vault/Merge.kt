@@ -6,33 +6,14 @@ import com.passmanager.format.VaultBody
 import com.passmanager.format.VaultContents
 
 /**
- * Combining a file with a vault, by one rule.
+ * For every id the side whose last event is newer wins, and the destination wins ties. An event is
+ * an item's `updatedAt` or a deletion's `deletedAt`; absence is none, so a file that does not mention
+ * an item never removes it.
  *
- * **For every identifier, the side whose last event is newer wins, and the destination wins
- * ties.** An item's last event is its `updatedAt`; a deletion's is its `deletedAt`; and
- * absence is not an event at all, so a file that simply does not mention an item never
- * removes it. Every case below falls out of that sentence rather than being decided
- * separately, which is the only way a merge stays reviewable.
+ * The file's times are clamped to now as it is read: a forged future time then loses to the next
+ * real edit here.
  *
- * Ties going to the destination is what makes re-importing a file you exported yourself do
- * nothing at all.
- *
- * ### Timestamps are clamped on the way in, not at comparison
- *
- * [VaultItem.supersedes] clamps to the present when comparing, which stops a forged
- * far-future time from winning *forever* but not from winning *now*: `min(2099, now)` is
- * `now`, and `now` beats every genuine past edit. Clamping as the file is read freezes the
- * forged value at the moment of import, so the next real edit on this device beats it.
- * A file cannot be trusted about when its own contents were written.
- *
- * ### A merge chooses; it never edits
- *
- * For each identifier the result is one of the two payloads, whole. Nothing is combined,
- * averaged, or spliced. It is tempting to make an exception — folding the losing side's
- * `previousPasswords` into the winner's would lose strictly less — and it is still wrong: a
- * payload that came out of a merge is one that neither device ever wrote, which no test on
- * either device covers and no user ever chose. Losing an old password is recoverable;
- * inventing an entry is not.
+ * One of the two payloads is taken whole, never a mix, which neither device ever wrote.
  */
 internal object Merge {
 
@@ -42,7 +23,7 @@ internal object Merge {
         now: Long,
     ): MergeResult {
         val here = normalise(destination.items, destination.deletions, clamp = false, now = now)
-        // The file is the untrusted side, and the only one whose times are clamped.
+        // Only the file is untrusted, so only its times are clamped.
         val there = normalise(source.items, source.deletions, clamp = true, now = now)
 
         val items = ArrayList<VaultItem>(here.size + there.size)
@@ -57,7 +38,7 @@ internal object Merge {
         for (id in here.keys + there.keys) {
             val mine = here[id]
             val theirs = there[id]
-            // Strictly greater, so a tie leaves the destination exactly as it was.
+            // Strictly greater: a tie leaves the destination as it was.
             val winner = when {
                 mine == null -> theirs
                 theirs == null -> mine
@@ -72,16 +53,14 @@ internal object Merge {
                         winner === theirs -> replaced += winner.item
                         else -> {
                             unchanged++
-                            // Clamped as the file's own time was: an entry dated in the future is no
-                            // newer than the copy of it in the file.
+                            // Clamped like the file's time: a future date does not make an entry newer.
                             if (theirs is Side.Present && theirs.at < minOf(mine.at, now)) newerHere++
                         }
                     }
                 }
                 is Side.Deleted -> {
                     deletions += VaultBody.Deletion(id, winner.at)
-                    // Only worth naming if it is here now. A deletion that agrees with one
-                    // this vault already made removes nothing the owner can see.
+                    // Named only if it is here now; otherwise the owner sees nothing go.
                     if (mine is Side.Present) removed += mine.item else if (theirs is Side.Present) deletedHere++
                 }
                 null -> Unit
@@ -103,13 +82,8 @@ internal object Merge {
     }
 
     /**
-     * Folds one side to exactly one outcome per identifier.
-     *
-     * A body may say an identifier is both present and deleted — a bug, an older writer, or
-     * a file assembled by hand — and a merge that met one would have to guess. The same rule
-     * that decides between the two sides decides here first, so by the time the sides meet
-     * there are no contradictions left to special-case. Two items sharing an identifier are
-     * folded the same way.
+     * One outcome per id, by the same rule: a body may name an id as both present and deleted, or hold
+     * it twice.
      */
     private fun normalise(
         items: List<VaultItem>,
@@ -117,7 +91,7 @@ internal object Merge {
         clamp: Boolean,
         now: Long,
     ): Map<ItemId, Side> {
-        // Linked, so that a merge keeps the order the entries were in.
+        // Linked, so that a merge keeps the order of the entries.
         val out = LinkedHashMap<ItemId, Side>(items.size + deletions.size)
         for (item in items) {
             val settled = if (!clamp) item else item.copy(
@@ -153,50 +127,30 @@ internal class MergeResult(
     val preview: ImportPreview,
     private val kept: Set<ItemId>,
 ) {
-    /**
-     * Whether an item survives, which is the only question the attachment step has.
-     *
-     * Note what it is *not* asking: whether the incoming version won. Superseding an item
-     * does not change its [ItemId], so an attachment whose owner "lost" still has an owner —
-     * only one of that owner's payloads lost. The attachment belongs to the entry, not to
-     * the version of it that happened to be written last.
-     */
+    /** An item keeps its attachments even when the file's version of it won. */
     fun keeps(id: ItemId): Boolean = id in kept
 }
 
-/**
- * What an import would do, before it is allowed to do it.
- *
- * [removed] holds whole items rather than a count because removal is the only outcome that
- * destroys something the owner can currently see. There is no trash here and no undo, so the
- * entries about to go are named — a number would ask someone to agree to a deletion without
- * telling them what it is.
- */
+/** What an import would do. [removed] holds whole items so that the owner is told their names. */
 public class ImportPreview internal constructor(
     public val added: List<VaultItem>,
     public val replaced: List<VaultItem>,
     public val removed: List<VaultItem>,
     public val unchanged: Int,
-    /** Entries the file holds an older version of. This vault's own stays. */
+    /** Entries the file holds an older version of; this vault's stays. */
     public val newerHere: Int,
-    /** Entries the file holds that were deleted from this vault later. They stay deleted. */
+    /** Entries the file holds that were deleted here later; they stay deleted. */
     public val deletedHere: Int,
 ) {
-    /** Whole attachments the file carries that this vault does not hold whole. Filled in by the session. */
+    /** Whole attachments of the file that this vault does not hold whole. Filled in by the session. */
     public var attachmentsAdded: Int = 0
         internal set
 
-    /**
-     * Attachments the file carries damaged, that this vault has no whole copy of either. They are
-     * not imported (R-IMPORT-04). Filled in by the session.
-     */
+    /** Damaged in the file and not whole here: not imported (R-IMPORT-04). Filled in by the session. */
     public var attachmentsDamaged: Int = 0
         internal set
 
-    /**
-     * True when agreeing would change nothing. That is not the same as the vault holding all of the
-     * file: [newerHere] and [deletedHere] count what it holds otherwise.
-     */
+    /** Agreeing would change nothing. The file may still differ: see [newerHere] and [deletedHere]. */
     public val isEmpty: Boolean
         get() = added.isEmpty() && replaced.isEmpty() && removed.isEmpty() && attachmentsAdded == 0
 }

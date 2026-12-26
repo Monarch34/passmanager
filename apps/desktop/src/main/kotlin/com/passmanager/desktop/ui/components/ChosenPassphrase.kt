@@ -9,12 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import com.passmanager.domain.password.PassphrasePolicy
 
-/**
- * A passphrase being chosen, as on the phone: typed twice, and held to [PassphrasePolicy].
- *
- * The button under it is never dimmed for what is still missing: a grey button says no without
- * saying why. Pressing it is what names the gap.
- */
+/** Typed twice and held to [PassphrasePolicy]. The button is never disabled; pressing it names what is missing. */
 @Stable
 class ChosenPassphrase {
     var typed by mutableStateOf("")
@@ -26,7 +21,7 @@ class ChosenPassphrase {
 
     private val longEnough: Boolean get() = PassphrasePolicy.accepts(typed)
 
-    /** The rule is always said under the field; red once the button was pressed without it kept. */
+    /** The rule is always shown under the field; this turns it red. */
     val tooShort: Boolean get() = asked && !longEnough
 
     val againProblem: String?
@@ -36,7 +31,7 @@ class ChosenPassphrase {
             else -> null
         }
 
-    /** Whether it can be used. When it cannot, what is missing is named and the caret goes there. */
+    /** When false, what is missing is named and the caret goes there. */
     fun check(): Boolean {
         asked = true
         when {

@@ -16,26 +16,20 @@ import com.passmanager.vault.UnlockResult
 import java.util.WeakHashMap
 import javax.crypto.Cipher
 
-/** What the unlock feature needs from the application: the derivation's cost, and what opening means. */
 class UnlockWiring(
-    /**
-     * Key-derivation cost for [UnlockModel.create]. Tests pass the format's floor so UI flows
-     * finish in milliseconds; the application keeps the default cost.
-     */
+    /** Tests pass the format's floor; the application keeps the default. */
     val createCost: Argon2Parameters = Argon2Parameters.Default,
     val clockMillis: () -> Long = SystemClock::elapsedRealtime,
-    /** A vault is open now. */
     val onOpened: () -> Unit,
-    /** No vault is open, and there may be none at all: it was erased, or made during a lock. */
+    /** No vault is open, and there may be none at all. */
     val onClosed: () -> Unit,
-    /** What was unlocked is an older copy; whether to open it is for the owner to say. */
+    /** What was unlocked is an older copy, and the owner is asked whether to open it. */
     val onOlder: () -> Unit = {},
+    /** It was let go of, or is being opened. */
+    val onOlderGone: () -> Unit = {},
 )
 
-/**
- * Creating a vault, opening it with a passphrase or a stored key, and starting over (ADR-0005
- * M5). What opening produces is handed to the `VaultSessionHolder`, which keeps it.
- */
+/** Creates a vault, opens it with a passphrase or a stored key, and starts over. */
 class UnlockModel(
     private val access: VaultAccess,
     private val biometrics: BiometricVaultKey,
@@ -46,30 +40,45 @@ class UnlockModel(
 
     val biometricsEnabled: Boolean get() = biometrics.isEnabled()
 
-    /** The sentence the create and lock screens show. */
     val failureMessage: String? get() = failure.message
 
-    /** [failureMessage] when it is about the passphrase, which is said at the field it was typed into. */
+    /** [failureMessage] when it is about the passphrase, which is said at its field. */
     val passphraseProblem: String? get() = failureMessage.takeIf { it == WrongPassphrase }
 
-    /** How many times something has been refused; the screens shake on each one. */
+    /** The screens shake each time it goes up. */
     val refusals: Int get() = failure.count
 
-    /** Set while a key is being derived, here or by another feature. */
+    /** While a key is derived, here or by another feature. */
     val busy: Boolean get() = access.deriving
 
     /**
-     * The vault the passphrase or the stored key opened is an older copy than this phone last
-     * opened (ADR-0014 §3, R-VAULT-14). Nothing is written while the owner decides; leaving the
-     * app refuses it.
+     * What was opened is older than what this phone last opened (ADR-0014 §3). Nothing is written until the
+     * owner decides; leaving the app refuses it.
      */
     var olderCopy by mutableStateOf<UnlockResult.Older?>(null)
         private set
 
+    private var nobodyHere = false
+
     /**
-     * How often the vault had been locked when each cipher was handed out. For each, not only the
-     * last: a finger accepted just as the application was left reaches [completeUnlockWithBiometrics]
-     * once it is back, and by then the next cipher has been handed out.
+     * It locked because nobody used it. A prompt at once would run out unanswered, and a face in view would
+     * open the vault again.
+     */
+    fun waitForOwner() {
+        nobodyHere = true
+    }
+
+    /** Coming back is then an arrival like any other. */
+    fun ownerLeft() {
+        nobodyHere = false
+    }
+
+    /** Whether the lock screen asks for the fingerprint by itself. Not over a sentence: opening the vault takes it away. */
+    val asksAtOnce: Boolean get() = !nobodyHere && biometricsEnabled && olderCopy == null && failureMessage == null
+
+    /**
+     * The session holder's ticket when each cipher was handed out. For each, not only the last: a finger
+     * accepted as the application was left may arrive once it is back, after the next cipher was handed out.
      */
     private val handedOut = WeakHashMap<Cipher, Int>()
 
@@ -77,10 +86,11 @@ class UnlockModel(
         sessions.onLocked { keepOlderCopyLocked() }
     }
 
-    /** Opens the older copy the owner chose: this phone remembers it as the newest now. */
+    /** From then on this phone remembers it as the newest. */
     fun openOlderCopy() {
         val older = olderCopy ?: return
         olderCopy = null
+        wiring.onOlderGone()
         access.derive(
             failed = "The vault couldn't be opened. Try again.",
             work = { UnlockResult.Unlocked(older.open()) },
@@ -89,17 +99,13 @@ class UnlockModel(
         )
     }
 
-    /** Leaves the older copy locked; nothing was written. */
+    /** Nothing was written. */
     fun keepOlderCopyLocked() {
         olderCopy?.keepLocked()
         olderCopy = null
+        wiring.onOlderGone()
     }
 
-    /**
-     * Makes a vault. Argon2id is deliberately slow — that is the whole defence behind a passphrase —
-     * so this and every way of opening one is a derivation of [VaultAccess]'s: the screen keeps
-     * drawing, one runs at a time, and a vault locked meanwhile stays locked (R-VAULT-17).
-     */
     fun create(passphrase: String) = access.derive(
         failed = "The vault couldn't be created. Check that the phone has free storage, then try again.",
         work = { Secret.ofUtf8(passphrase).use { sessions.create(it, wiring.createCost) } },
@@ -114,8 +120,7 @@ class UnlockModel(
     fun unlock(passphrase: String) = access.derive(
         failed = "The vault couldn't be opened. Try again.",
         work = {
-            // ADR-0008 §5a: a compile-time constant, so neither the clock read nor the tag reaches
-            // the release (R-PERF-09). The line carries a duration only.
+            // A compile-time constant, so neither the clock read nor the tag reaches the release (R-PERF-09).
             val startMs = if (BuildConfig.BENCH_LOG) wiring.clockMillis() else 0L
             val result = Secret.ofUtf8(passphrase).use { sessions.unlock(it) }
             if (BuildConfig.BENCH_LOG) Log.i("pm-bench", "unlock_ms=${wiring.clockMillis() - startMs}")
@@ -125,7 +130,6 @@ class UnlockModel(
         done = ::answer,
     )
 
-    /** One reading of every way a vault can answer, shared by both unlock paths. */
     private fun answer(result: UnlockResult) {
         when (result) {
             is UnlockResult.Unlocked -> if (sessions.open(result, sessions.ticket())) wiring.onOpened()
@@ -133,12 +137,8 @@ class UnlockModel(
                 olderCopy = result
                 wiring.onOlder()
             }
-            // Wrong passphrase and a tampered file are one outcome, and saying so is the
-            // point: claiming to know which would tell an attacker whether their forgery
-            // was structurally correct.
+            // Also for a tampered file: telling them apart would tell a forger how far they got.
             UnlockResult.WrongPassphrase -> failure.say(WrongPassphrase)
-            // Where and how it is damaged is the parser's, for a log; the owner can do nothing
-            // with a byte offset.
             is UnlockResult.Damaged -> failure.say("This vault file is damaged, so it can't be opened.")
             is UnlockResult.Unsupported -> failure.say("This vault was written by a newer version of PassManager. Update the app to open it.")
             UnlockResult.NotAVault -> failure.say("That file isn't a PassManager vault.")
@@ -146,7 +146,7 @@ class UnlockModel(
         }
     }
 
-    /** What arrived after a lock keeps no key. */
+    /** What arrived after a lock must keep no key. */
     private fun letGo(result: UnlockResult) {
         when (result) {
             is UnlockResult.Unlocked -> result.session.lock()
@@ -155,7 +155,7 @@ class UnlockModel(
         }
     }
 
-    /** A cipher to authenticate before reading the vault key back; null once the reason is on screen. */
+    /** Null once the reason is on screen. */
     fun cipherToUnlock(): Cipher? = biometrics.cipherForLoading()
         .onSuccess { handedOut[it] = sessions.ticket() }
         .getOrElse {
@@ -171,9 +171,8 @@ class UnlockModel(
         }
 
     /**
-     * Opens nothing when the vault was locked after [cipher] was handed out (R-VAULT-17), nor when
-     * the passphrase was quicker: one is open already, or [olderCopy] waits for an answer, and
-     * nobody would lock it once another had taken its place.
+     * Opens nothing when the vault was locked after [cipher] was handed out (R-VAULT-17), nor when the
+     * passphrase was quicker: nobody would lock the session or the [olderCopy] this one replaced.
      */
     fun completeUnlockWithBiometrics(cipher: Cipher) {
         if (handedOut[cipher] != sessions.ticket() || sessions.session != null || olderCopy != null) return
@@ -182,11 +181,10 @@ class UnlockModel(
             work = {
                 val key = Secret.adopt(biometrics.load(cipher))
                 val result = sessions.unlockWithVaultKey(key)
-                // An older copy is still this vault: the stored key opened it, so it is kept.
+                // An older copy is still this vault, so the stored key is kept.
                 if (result !is UnlockResult.Unlocked && result !is UnlockResult.Older) {
                     key.destroy()
-                    // A stored key that no longer opens this vault fails every future attempt
-                    // while still looking like an option, so it is removed rather than kept.
+                    // It would fail every time and still be offered.
                     biometrics.remove()
                     throw Refusal("The saved key doesn't open this vault. Use your passphrase.")
                 }
@@ -201,18 +199,13 @@ class UnlockModel(
         if (message != null) failure.say(message)
     }
 
-    /**
-     * Deletes the vault, which is the only honest answer to a forgotten passphrase: nothing
-     * here can open one without its key.
-     */
     fun startOver() {
         sessions.destroy()
         if (sessions.vaultExists) {
             failure.say("The vault couldn't be deleted. Restart the phone, then try again.")
             return wiring.onClosed()
         }
-        // The stored key would otherwise outlive the vault it opens, and would then fail
-        // against whatever vault is created next while still offering itself as a way in.
+        // The stored key would outlive its vault and be offered for the next one, which it cannot open.
         biometrics.remove()
         failure.clear()
         wiring.onClosed()

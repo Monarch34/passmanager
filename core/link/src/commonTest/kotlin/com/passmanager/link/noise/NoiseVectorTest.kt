@@ -6,19 +6,12 @@ import com.passmanager.link.hex
 import com.passmanager.link.toHex
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * `Noise_NK_25519_AESGCM_SHA256` against the published cacophony vector, on every target.
- *
- * Fixed ephemerals and a fixed static, a prologue, two handshake messages with payloads,
- * the resulting handshake hash, and four transport messages alternating direction. If this
- * passes on the JVM, Android and iOS, the three implementations of the primitives beneath
- * it agree with the specification and therefore with each other — which is the property a
- * phone and a desktop depend on.
- */
+/** The published cacophony vector for `Noise_NK_25519_AESGCM_SHA256`, on every target. */
 class NoiseVectorTest {
 
     private val prologue = hex("4a6f686e2047616c74")
@@ -71,7 +64,6 @@ class NoiseVectorTest {
         val initiatorKeys = initiator.split()
         val responderKeys = responder.split()
 
-        // Transport messages alternate, the initiator first.
         for (i in 2 until payloads.size) {
             val (sender, receiver) = if (i % 2 == 0) initiatorKeys to responderKeys else responderKeys to initiatorKeys
             val frame = sender.encrypt(hex(payloads[i]))
@@ -88,6 +80,15 @@ class NoiseVectorTest {
         message1[40] = (message1[40].toInt() xor 1).toByte()
         assertNull(responder.readMessage(message1))
         assertTrue(!responder.isComplete)
+    }
+
+    @Test
+    fun `R-LINK-12 a handshake gives its keys once`() {
+        val initiator = NkHandshake.initiator(initRemoteStatic, prologue, ephemeral = Secret.of(initEphemeral))
+        assertNotNull(initiator.writeMessage(hex(payloads[0])))
+        assertNotNull(initiator.readMessage(hex(ciphertexts[1])))
+        initiator.split().destroy()
+        assertFailsWith<IllegalStateException> { initiator.split() }
     }
 
     @Test

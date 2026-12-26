@@ -22,33 +22,14 @@ import com.passmanager.link.wire.Item
 import com.passmanager.link.wire.LinkMsg
 import com.passmanager.link.wire.Payload
 import com.passmanager.link.wire.PayloadCodec
+import kotlin.math.abs
 
 /**
- * The desktop's side of a link session: one QR, one static key, at most one paired phone,
- * and nothing it remembers past [end].
+ * The desktop's side of a link session. A pure state machine: bytes and the clock come in, every effect goes out as an
+ * [Output]. It has no storage API on purpose: nothing the phone sends may be written to disk.
  *
- * A pure state machine. Bytes come in through [receive], the clock through the `now` of
- * every call, the user's actions through their own methods, and everything the machine
- * wants done — a frame sent, a socket closed, a QR drawn, a password put on the clipboard —
- * comes back as an [Output]. No socket, no thread, no timer and no platform live here,
- * which is what lets the same object be driven by a `ServerSocket` in the application and by
- * a fake phone in a test, and what makes invariant I1 of ADR-0001 structural: there is no
- * persistence API to call.
- *
- * ### Connections and the session
- *
- * A session may see several TCP connections: probes that never authenticate, the one that
- * pairs, and reconnections that resume. Each is a [Connection] with its own handshake and
- * frame reader; at most one is *active*. Until `Hello` arrives on some connection the QR
- * is live and any connection may handshake; after it, the QR is consumed and every later
- * handshake is answered at `Hello` with `Bye(busy)` unless it carries the resume token.
- *
- * ### Phases
- *
- * `ShowingQr → AwaitingCode → AwaitingConfirm → Ready ⇄ Suspended → Ended`. The code is
- * typed here and checked on the phone; the SAS appears on both screens once the phone says
- * the code was right, and the phone's `Confirmed` — a human saying the two match — is what
- * moves the session to `Ready`.
+ * `ShowingQr → AwaitingCode → AwaitingConfirm → Ready ⇄ Suspended → Ended`. Any connection may handshake while the QR is
+ * shown; the first `Hello` consumes it, and later ones get `Bye(busy)` unless they resume a suspended session.
  */
 public class DesktopLink(
     public val name: String,
@@ -56,6 +37,8 @@ public class DesktopLink(
     private val port: Int,
     private val settings: LinkSettings = LinkSettings(),
     now: Long,
+    /** For the QR's expiry, which the phone compares with its own clock. The rest counts on `now`, which nobody can set. */
+    private val timeOfDay: (now: Long) -> Long = { it },
 ) {
 
     public sealed interface Phase {
@@ -70,29 +53,26 @@ public class DesktopLink(
     public enum class EndReason { Closed, Idle, Absolute, CodeTimeout, VerifyFailed, Disconnected, Lost, Locked, PhoneEnded, Protocol }
 
     public sealed interface Output {
-        /** Bytes to write to a connection, already framed. */
         public class Send(public val connectionId: Int, public val bytes: ByteArray) : Output
         public class Close(public val connectionId: Int) : Output
-        /** A (new) QR to draw. */
         public class ShowQr(public val text: String) : Output
-        /** A phone has said hello; ask the user for the code shown on it. */
         public data object EnterCode : Output
-        /** What the phone calls itself, when it said and the name is fit to show ([phoneName]). */
+        /** Sent only when the phone gave a name that is fit to show ([phoneName]). */
         public class PhoneNamed(public val name: String) : Output
         public class VerifyFailed(public val attemptsLeft: Int) : Output
-        /** Show the SAS and ask the user to confirm it on the phone. */
+        /** Show the SAS; the user confirms it on the phone, not here. */
         public class ShowSas(public val sas: String) : Output
         public data object SessionReady : Output
         public data object Resumed : Output
         public data object Suspended : Output
-        /** The complete entry list, after its last page, and whether this phone answers [requestEntry]. */
+        /** The complete list, after its last page. [wholeEntries] is whether this phone answers [requestEntry]. */
         public class Items(public val items: List<Item>, public val wholeEntries: Boolean) : Output
-        /** A password for the clipboard. The receiver owns it and must destroy it. */
+        /** The receiver owns [password] and must destroy it. */
         public class Password(public val req: Int, public val itemId: String, public val password: Secret) : Output
-        /** Every field of one entry. The receiver owns it and must destroy it. */
+        /** The receiver owns [entry] and must destroy it. */
         public class Entry(public val req: Int, public val itemId: String, public val entry: EntryFields) : Output
         public class Denied(public val req: Int, public val code: String) : Output
-        /** A request refused locally, before reaching the phone. */
+        /** Refused here, before reaching the phone. */
         public class Refused(public val reason: String) : Output
         public class Ended(public val reason: EndReason) : Output
     }
@@ -114,10 +94,8 @@ public class DesktopLink(
         }
     }
 
-    /** The one request the phone has not answered yet. */
     private class Asked(val req: Int, val itemId: String, val whole: Boolean)
 
-    /** A whole entry on its way: what the phone announced, and its bytes as far as they have come. */
     private class Arriving(val entry: LinkMsg.EntryComing) {
         val body: Secret = Secret.adopt(ByteArray(entry.bytes))
         var filled = 0
@@ -126,12 +104,13 @@ public class DesktopLink(
     public var phase: Phase = Phase.ShowingQr
         private set
 
-    /** The QR as text — the prologue — and the object it encodes. */
+    /** The exact text of the QR; it is also the handshake's prologue. */
     public var qrText: String = ""
         private set
 
     private var static: Secret = X25519.generatePrivateKey()
     private var qrIssuedAt: Long = now
+    private var qrClockAhead: Long = 0
     private var handshakesOnThisQr = 0
     private val connections = LinkedHashMap<Int, Connection>()
     private var active: Connection? = null
@@ -140,7 +119,7 @@ public class DesktopLink(
     private var lastActivity = now
     private var phaseEnteredAt = now
     private var lastPingAt = now
-    /** When the ping still waiting for its `Pong` went out; null while none is outstanding. */
+    /** When the ping still waiting for its `Pong` went out; null when none is. */
     private var pingSentAt: Long? = null
 
     private var codeTyped: String? = null
@@ -151,7 +130,6 @@ public class DesktopLink(
     private var inFlightSince = 0L
     private var arriving: Arriving? = null
 
-    /** The phone said it answers a request for a whole entry. */
     private var sendsWholeEntries = false
     private var pages = ArrayList<Item>()
     private var expectedSeq = 0
@@ -161,18 +139,14 @@ public class DesktopLink(
         issueQr(now)
     }
 
-    // ── Connections ─────────────────────────────────────────────────────────
-
-    /** A TCP connection was accepted. Returns what to do with it. */
     public fun accept(connectionId: Int, now: Long): List<Output> {
         if (phase is Phase.Ended) return listOf(Output.Close(connectionId))
         if (connectionId in connections) return listOf(Output.Close(connectionId))
         val pending = connections.values.count { it !== active }
         if (pending >= settings.maxPendingConnections) return listOf(Output.Close(connectionId))
 
-        // A connection costs a pending slot and nothing else. The QR's budget is spent by a
-        // completed handshake (process), which only a peer that saw the QR can produce: counted
-        // here, anyone on the network could force a new QR by opening connections (ADR-0010 §2).
+        // Counted against the QR's budget only once its handshake completes (process): counted here, anyone on the
+        // network could force a new QR just by opening connections.
         connections[connectionId] = Connection(connectionId, now, NkHandshake.responder(static, prologue()))
         return emptyList()
     }
@@ -195,8 +169,6 @@ public class DesktopLink(
         return forget(connection, now)
     }
 
-    // ── User actions ────────────────────────────────────────────────────────
-
     public fun enterCode(code: String, now: Long): List<Output> {
         if (phase != Phase.AwaitingCode) return listOf(Output.Refused("not_awaiting_code"))
         if (code.length != Sas.Digits || !code.all { it in '0'..'9' }) return listOf(Output.Refused("not_a_code"))
@@ -215,10 +187,10 @@ public class DesktopLink(
         return listOf(send(connection, LinkMsg.ListItems))
     }
 
-    /** Asks the phone for one password. Refused locally if the id was not listed or one is in flight. */
+    /** Refused locally if the id was not listed or a request is in flight. */
     public fun requestPassword(itemId: String, now: Long): List<Output> = request(itemId, whole = false, now)
 
-    /** Asks the phone for every field of one entry, under the same rules, if the phone said it can. */
+    /** As [requestPassword], for every field; also refused if the phone did not say it can. */
     public fun requestEntry(itemId: String, now: Long): List<Output> = request(itemId, whole = true, now)
 
     private fun request(itemId: String, whole: Boolean, now: Long): List<Output> {
@@ -235,23 +207,19 @@ public class DesktopLink(
         return listOf(send(connection, if (whole) LinkMsg.GetEntry(req, itemId) else LinkMsg.GetPassword(req, itemId)))
     }
 
-    /** The request in flight is over, answered or not; half an entry goes with it. */
+    /** Also erases a half-received entry. */
     private fun forgetRequest() {
         inFlight = null
         arriving?.body?.destroy()
         arriving = null
     }
 
-    /** The user locked or closed the desktop. Everything is destroyed. */
     public fun end(now: Long): List<Output> = endAll(EndReason.Closed, notifyPhone = true)
-
-    // ── Time ────────────────────────────────────────────────────────────────
 
     public fun tick(now: Long): List<Output> {
         val out = ArrayList<Output>()
         if (phase is Phase.Ended) return out
 
-        // Pending connections that never finish, or finish and never say hello.
         for (connection in connections.values.toList()) {
             if (connection === active) continue
             val expired = if (connection.keys == null) now - connection.openedAt > settings.handshakeDeadlineMs
@@ -260,7 +228,7 @@ public class DesktopLink(
         }
 
         when (val current = phase) {
-            Phase.ShowingQr -> if (now - qrIssuedAt >= settings.qrLifetimeMs) {
+            Phase.ShowingQr -> if (now - qrIssuedAt >= settings.qrLifetimeMs || clockWasSet(now)) {
                 rotateQr(keep = null, now = now, out = out)
             }
             Phase.AwaitingCode -> if (now - phaseEnteredAt > settings.codeValidityMs + settings.helloDeadlineMs) {
@@ -271,9 +239,9 @@ public class DesktopLink(
             }
             Phase.Ready -> {
                 val connection = active
+                val over = isOver(now)
                 when {
-                    now - startedAt >= settings.absoluteMs -> out += endAll(EndReason.Absolute, notifyPhone = true)
-                    now - lastActivity >= settings.idleMs -> out += endAll(EndReason.Idle, notifyPhone = true)
+                    over != null -> out += endAll(over, notifyPhone = true)
                     connection == null -> Unit
                     else -> {
                         inFlight?.let { asked ->
@@ -284,8 +252,7 @@ public class DesktopLink(
                         }
                         val sent = pingSentAt
                         if (sent != null && now - sent >= settings.pongTimeoutMs) {
-                            // One unanswered ping is enough: on a LAN a live phone answers in
-                            // milliseconds, and a false alarm costs only a resume.
+                            // One missed pong is enough: a false alarm costs only a resume.
                             drop(connection, now, out)
                         } else if (sent == null && now - lastPingAt >= settings.heartbeatMs) {
                             pingSentAt = now
@@ -301,16 +268,13 @@ public class DesktopLink(
         return out
     }
 
-    // ── Frames ──────────────────────────────────────────────────────────────
-
     private fun process(connection: Connection, frame: ByteArray, now: Long, out: MutableList<Output>) {
         val keys = connection.keys
         if (keys == null) {
             val handshake = connection.handshake ?: return drop(connection, now, out)
             val payload = handshake.readMessage(frame) ?: return drop(connection, now, out)
             payload.destroy()
-            // The first message decrypted under the QR's key and prologue: this peer saw the
-            // QR. Each such peer can guess the confirmation code, so each one is counted.
+            // The payload opened, so this peer saw the QR and could guess the code: count it.
             handshakesOnThisQr++
             val reply = handshake.writeMessage(ByteArray(0)) ?: return drop(connection, now, out)
             connection.handshakeHash = handshake.handshakeHash
@@ -328,8 +292,7 @@ public class DesktopLink(
         val decoded = PayloadCodec.decode(plaintext)
         plaintext.destroy()
         when (decoded) {
-            // Sealed under this connection's keys, so the peer wrote it. Closing alone would
-            // invite a resume that brings the same bytes back; the session ends instead.
+            // Authenticated, so the phone wrote it. End the session: a resume would bring the same bytes back.
             Decoded.Malformed -> refuse(connection, ErrorCode.Malformed, now, out)
             Decoded.Unsupported -> out += send(connection, LinkMsg.Error(ErrorCode.Unsupported))
             is Decoded.Ok -> when (val payload = decoded.payload) {
@@ -343,7 +306,6 @@ public class DesktopLink(
     private fun handle(connection: Connection, message: LinkMsg, now: Long, out: MutableList<Output>) {
         if (message is LinkMsg.Hello) return hello(connection, message, now, out)
         if (connection !== active) {
-            // Anything but Hello from a connection that has not said it is a protocol error.
             out += send(connection, LinkMsg.Error(ErrorCode.Unexpected))
             return drop(connection, now, out)
         }
@@ -381,6 +343,18 @@ public class DesktopLink(
             caps = listOf(Capability.WholeEntry),
         )
 
+        val resumes = token != null && presented != null && constantTimeEquals(token, presented)
+        if (resumes) {
+            // Not only in [tick]: after a sleep the phone may be here first.
+            isOver(now)?.let {
+                out += send(connection, LinkMsg.Bye(it.name.lowercase()))
+                out += endAll(it, notifyPhone = false)
+                return
+            }
+            // The phone gave the old connection up first, as when this computer slept.
+            if (phase == Phase.Ready) active?.let { drop(it, now, out) }
+        }
+
         when {
             phase == Phase.ShowingQr && hello.resume == null -> {
                 adopt(connection, now, out)
@@ -392,7 +366,7 @@ public class DesktopLink(
                 phoneName(hello.name)?.let { out += Output.PhoneNamed(it) }
                 out += Output.EnterCode
             }
-            phase == Phase.Suspended && token != null && presented != null && constantTimeEquals(token, presented) -> {
+            phase == Phase.Suspended && resumes -> {
                 adopt(connection, now, out)
                 phase = Phase.Ready
                 phaseEnteredAt = now
@@ -410,6 +384,13 @@ public class DesktopLink(
                 drop(connection, now, out)
             }
         }
+    }
+
+    /** Why a session has to end by now, or null. */
+    private fun isOver(now: Long): EndReason? = when {
+        now - startedAt >= settings.absoluteMs -> EndReason.Absolute
+        now - lastActivity >= settings.idleMs -> EndReason.Idle
+        else -> null
     }
 
     private fun verifyResult(connection: Connection, result: LinkMsg.VerifyResult, now: Long, out: MutableList<Output>) {
@@ -485,7 +466,7 @@ public class DesktopLink(
         val sane = coming.bytes in 0..PayloadCodec.MaxEntryBytes && coming.previousPasswords >= 0 && coming.attachments >= 0
         if (!expected || !sane) return refuse(connection, ErrorCode.Unexpected, now, out)
         arriving = Arriving(coming)
-        // An entry with nothing but a title has no parts to wait for.
+        // Only a title: no parts will follow.
         if (coming.bytes == 0) entryArrived(connection, now, out)
     }
 
@@ -508,14 +489,11 @@ public class DesktopLink(
         out += Output.Entry(asked.req, asked.itemId, EntryFields(values, came.entry.previousPasswords, came.entry.attachments))
     }
 
-    // ── Plumbing ────────────────────────────────────────────────────────────
-
     private fun prologue(): ByteArray = ("pmlink/2" + qrText).encodeToByteArray()
 
     /**
-     * A new QR, when the old one expires or its budget is spent. The handshakes still waiting
-     * were begun under the old key and prologue, which [issueQr] destroys, so they cannot
-     * finish and are closed; [keep] has finished its handshake and goes on to say hello.
+     * Handshakes still waiting are closed: [issueQr] destroys the key they began under. [keep] has finished its
+     * handshake and goes on to say hello.
      */
     private fun rotateQr(keep: Connection?, now: Long, out: MutableList<Output>) {
         for (other in connections.values.toList()) {
@@ -525,21 +503,24 @@ public class DesktopLink(
         out += Output.ShowQr(qrText)
     }
 
+    /** The phone would find the QR on the screen expired, or from the future. */
+    private fun clockWasSet(now: Long): Boolean = abs(timeOfDay(now) - now - qrClockAhead) > ClockStepMs
+
     private fun issueQr(now: Long) {
         static.destroy()
         static = X25519.generatePrivateKey()
         qrIssuedAt = now
+        qrClockAhead = timeOfDay(now) - now
         handshakesOnThisQr = 0
         qrText = LinkQr(
             ips = addresses,
             port = port,
             spk = Base64Url.encode(X25519.publicKey(static)),
             name = name,
-            exp = now / 1000 + settings.qrLifetimeMs / 1000,
+            exp = timeOfDay(now) / 1000 + settings.qrLifetimeMs / 1000,
         ).encode()
     }
 
-    /** Makes [connection] the session's connection and closes every other one. */
     private fun adopt(connection: Connection, now: Long, out: MutableList<Output>) {
         for (other in connections.values.toList()) {
             if (other !== connection) drop(other, now, out)
@@ -564,9 +545,8 @@ public class DesktopLink(
     }
 
     /**
-     * Tells [connection] it broke the protocol, then lets it go. The phone ends on that error,
-     * so the session's own connection ends the session: suspending would wait for a resume
-     * that cannot come. Any other connection is only closed.
+     * Reports a protocol error and closes. The phone ends on that error, so on the session's own connection the session
+     * ends too, rather than waiting for a resume that cannot come.
      */
     private fun refuse(connection: Connection, code: String, now: Long, out: MutableList<Output>) {
         out += send(connection, LinkMsg.Error(code))
@@ -574,15 +554,13 @@ public class DesktopLink(
         else drop(connection, now, out)
     }
 
-    /** Closes [connection]. Closing the session's own connection is losing it, as in [disconnected]. */
     private fun drop(connection: Connection, now: Long, out: MutableList<Output>) {
         out += Output.Close(connection.id)
         out += forget(connection, now)
     }
 
     /**
-     * Forgets a connection that is closed or gone. Without the session's own connection a
-     * ready session waits for a resume, and one still pairing ends: its code and SAS belong
+     * Losing the session's own connection suspends a ready session, but ends one still pairing: its code and SAS belong
      * to that connection's handshake.
      */
     private fun forget(connection: Connection, now: Long): List<Output> {
@@ -627,17 +605,14 @@ public class DesktopLink(
         Output.Send(connection.id, Framing.encode(connection.keys!!.encrypt(PayloadCodec.encode(message))))
 
     public companion object {
-        /** The longest phone name shown; a longer one is not a name a person set. */
         public const val MaxPhoneNameLength: Int = 64
 
+        /** Below what the phone lets two clocks differ by. */
+        private const val ClockStepMs = 60_000L
+
         /**
-         * [raw] when it is fit to show beside the check number: at most [MaxPhoneNameLength]
-         * characters, all of them assigned, public and inside the Basic Multilingual Plane, none
-         * of them a control, format, line-breaking or blank character. A bidi override, a zero-width
-         * joiner or a tag character would let the phone make its name read as something else,
-         * so such a name is not shown at all rather than cleaned. A character outside the plane
-         * (an emoji, a tag) is two UTF-16 halves whose category says nothing about it, so it is
-         * refused whole; that also makes [MaxPhoneNameLength] a count of characters.
+         * [raw] trimmed, or null when it is not fit to show beside the check number: too long, blank, or holding a character
+         * that could make it read as something else. Such a name is dropped whole, not cleaned.
          */
         public fun phoneName(raw: String?): String? {
             val name = raw?.trim() ?: return null

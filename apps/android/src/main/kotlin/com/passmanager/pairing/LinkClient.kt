@@ -1,5 +1,6 @@
 package com.passmanager.pairing
 
+import android.os.SystemClock
 import com.passmanager.crypto.Secret
 import com.passmanager.link.LinkSettings
 import com.passmanager.link.PhoneLink
@@ -14,41 +15,17 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * The socket around a [PhoneLink]: the phone's counterpart of the desktop's `LinkServer`.
+ * The socket around a [PhoneLink]. Every call into that machine and every `Output` it returns is handled on
+ * one thread, so nothing in it can interleave.
  *
- * The machine is pure and single-owner, and this is the only place that owns it. Every call
- * into it — bytes read, a drop, the clock, something the user did — is queued on one thread,
- * so `receive` and `tick` can never interleave, and every `Output` it returns is applied on
- * that same thread: `Send` writes to the socket, `Close` closes it, and all of them go to
- * [onOutputs] for the screen.
+ * The first dial that fails is [onUnreachable], and the machine is not built until there is a socket. Once
+ * it is `Suspended`, this redials until the machine resumes the session or gives it up.
  *
- * ### One connection, redialled
+ * Nothing thrown on the link thread may escape it: that would end the application with the vault open.
+ * Instead the socket is closed and the session ends.
  *
- * The phone is the side that dials. The first dial either reaches the desktop or the pairing
- * is reported [onUnreachable] and nothing else happens: the machine is not even built until
- * there is a socket, so none of its deadlines run while the radio is still looking for the
- * network. After that, when the machine says `Suspended` — a Wi-Fi hiccup, not an ending —
- * this redials every few seconds until the machine gives up on the session (its resume
- * window, a minute) or the session is resumed. Each redial looks the network up afresh,
- * because the `Network` a phone comes back on after a drop is a new object.
- *
- * ### What this class does not do
- *
- * It keeps nothing: no frame buffer, no log, no copy of the entry list or of a password. The
- * one secret that passes through — an approved password — arrives inside [submit]'s action
- * already owned by the machine, which seals and destroys it; this class only ever sees the
- * ciphertext it writes.
- *
- * ### Failing closed
- *
- * An exception that escapes a thread kills an Android application, and this one holds an
- * unlocked vault. So nothing thrown on the link thread is allowed to escape it: whatever it
- * was, the socket is closed, the machine is ended and the screen is told the session is over.
- * A bug here costs a pairing, not the application, and never leaves a half-dead session
- * answering requests.
- *
- * @param dial opens a connected socket to the desktop, or says why it could not; blocking, and
- *   called on a thread of its own. In the application it is [LinkNetwork]; in a test, loopback.
+ * @param dial blocks, and is called on a thread of its own.
+ * @param clock counts sleep too, and nobody can set it.
  */
 internal class LinkClient(
     private val qr: LinkQr,
@@ -57,8 +34,7 @@ internal class LinkClient(
     private val dial: () -> Dialled,
     private val onOutputs: (List<PhoneLink.Output>) -> Unit,
     private val onUnreachable: (Dialled.Failed) -> Unit,
-    private val clock: () -> Long = System::currentTimeMillis,
-    /** This phone's name, said to the desktop in `Hello`. */
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val deviceName: String? = null,
 ) {
 
@@ -66,28 +42,24 @@ internal class LinkClient(
         Thread(runnable, "passmanager-link").apply { isDaemon = true }
     }
 
-    // Touched on the link thread only, except `closed`.
+    // Used on the link thread only, except `closed`.
     private var link: PhoneLink? = null
     private var socket: Socket? = null
     private var ticker: ScheduledFuture<*>? = null
     private var dialling = false
     @Volatile private var closed = false
 
-    /** Dials the desktop. The first thing the screen hears is a code to show, or [onUnreachable]. */
+    /** Leads to a code to show, or to [onUnreachable]. */
     fun start() {
         onLinkThread { dialNow(first = true) }
     }
 
-    /** Runs a user or application action against the machine on its thread. Ignored before the first connection. */
+    /** Ignored before the first connection. */
     fun submit(action: (PhoneLink, Long) -> List<PhoneLink.Output>) {
         onLinkThread { link?.let { apply(action(it, clock())) } }
     }
 
-    /**
-     * Sends [password] in answer to request [req]. The secret is consumed whatever happens:
-     * the machine seals and destroys it, and if there is no machine left to take it — the
-     * client closed between the tap and this call — it is destroyed here.
-     */
+    /** Consumes [password] whatever happens: the machine destroys it, or this does when there is none to take it. */
     fun approve(req: Int, password: Secret) {
         val queued = onLinkThread {
             val machine = link
@@ -96,7 +68,7 @@ internal class LinkClient(
         if (!queued) password.destroy()
     }
 
-    /** As [approve], for a whole [entry]. */
+    /** As [approve]: [entry] is always consumed. */
     fun approveEntry(req: Int, entry: EntryFields) {
         val queued = onLinkThread {
             val machine = link
@@ -105,7 +77,6 @@ internal class LinkClient(
         if (!queued) entry.destroy()
     }
 
-    /** Ends the session, tells the desktop if it can still be told, and releases the socket and the threads. */
     fun close() {
         if (closed) return
         onLinkThread {
@@ -116,12 +87,7 @@ internal class LinkClient(
         executor.shutdown()
     }
 
-    /**
-     * Queues [block] on the link thread, behind whatever is already there.
-     *
-     * Returns false once the client is closed, when the executor refuses new work; a reader
-     * or dial thread finishing late must find that out quietly rather than by throwing.
-     */
+    /** False once the client is closed: a reader or a dial that finishes late has to find that out without a throw. */
     private fun onLinkThread(delayMs: Long = 0, block: () -> Unit): Boolean = try {
         val guarded = Runnable {
             try {
@@ -143,7 +109,6 @@ internal class LinkClient(
         socket = null
     }
 
-    /** Something threw on the link thread. End everything, and say so once. */
     private fun failClosed() {
         val wasOver = closed || link?.phase is PhoneLink.Phase.Ended
         closed = true
@@ -153,14 +118,12 @@ internal class LinkClient(
         if (!wasOver) runCatching { onOutputs(listOf(PhoneLink.Output.Ended(PhoneLink.EndReason.Protocol))) }
     }
 
-    // ── Dialling ────────────────────────────────────────────────────────────
-
     private fun dialNow(first: Boolean) {
         if (closed || dialling) return
         dialling = true
         Thread({
             val result = runCatching { dial() }.getOrDefault(Dialled.Failed.NoAnswer)
-            // Closed while this was dialling: nobody is left to own the socket.
+            // Closed while this was dialling: nobody else would close the socket.
             if (!onLinkThread { dialled(result, first) }) discard(result)
         }, "passmanager-link-dial").apply { isDaemon = true }.start()
     }
@@ -185,12 +148,10 @@ internal class LinkClient(
 
         val machine = link
         if (machine == null) {
-            // Built now rather than in the constructor: its handshake deadline starts here,
-            // with a socket in hand, and not while the network was still being found.
+            // Not in the constructor: its handshake deadline starts here, with a socket in hand.
             val fresh = PhoneLink(qr, qrText, settings, clock(), deviceName)
             link = fresh
-            // Fixed delay, not fixed rate: a process Android froze in the background would
-            // come back owing every tick it missed, and pay them all at once.
+            // Fixed delay, not rate: a process that was frozen would run every tick it missed at once.
             ticker = executor.scheduleWithFixedDelay({
                 try {
                     apply(fresh.tick(clock()))
@@ -209,8 +170,6 @@ internal class LinkClient(
         onLinkThread(RedialMs) { dialNow(first = false) }
     }
 
-    // ── The socket ──────────────────────────────────────────────────────────
-
     private fun readLoop(socket: Socket) {
         val buffer = ByteArray(8192)
         try {
@@ -223,13 +182,13 @@ internal class LinkClient(
                 if (!onLinkThread { if (this.socket === socket) link?.let { apply(it.receive(bytes, clock())) } }) break
             }
         } catch (_: IOException) {
-            // Closed by us, dropped by the network, or silent past the read timeout: all one ending.
+            // Closed by us or dropped by the network.
         }
         buffer.fill(0)
         if (!onLinkThread { dropped(socket) }) runCatching { socket.close() }
     }
 
-    /** The connection went away under the machine, as opposed to the machine closing it. */
+    /** The connection went away, as opposed to the machine closing it. */
     private fun dropped(socket: Socket) {
         if (this.socket !== socket) return
         this.socket = null
@@ -237,7 +196,7 @@ internal class LinkClient(
         link?.let { apply(it.disconnected(clock())) }
     }
 
-    /** On the link thread: the socket first, then the screen. */
+    /** On the link thread. */
     private fun apply(outputs: List<PhoneLink.Output>) {
         if (outputs.isEmpty()) return
         for (output in outputs) {
@@ -270,10 +229,9 @@ internal class LinkClient(
     }
 
     private companion object {
-        /** A drop is usually the access point changing its mind; give it a moment before asking again. */
+        /** A drop is often over in a moment. */
         const val FirstRedialMs = 1_000L
 
-        /** Between later attempts. A dial itself can take eight seconds, so this is a floor, not a period. */
         const val RedialMs = 3_000L
     }
 }

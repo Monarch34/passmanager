@@ -32,19 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.passmanager.design.Metrics
 
-/**
- * A field with no box: the text is the field.
- *
- * For a note, whose title and body are a page to write on rather than two answers on a form.
- * [label] is the field's name for a screen reader; [placeholder] is what the empty page says,
- * in the surface's quiet ink, and it goes the moment there is something to read.
- *
- * [padding] is inside the field, not around it: a tap in the margin of the page still lands on
- * the field and puts the cursor in it.
- *
- * [error] is what the field still needs before the entry can be saved, said under it in the
- * error colour; [focus] lets the screen put the cursor here when a save finds it missing.
- */
+/** [label] is for a screen reader. [padding] is inside the field, so that a tap in the margin writes too. */
 @Composable
 fun BareField(
     label: String,
@@ -61,13 +49,15 @@ fun BareField(
 ) {
     val colours = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
-    // The text is the caller's; what is kept here is where the cursor is in it.
+    // The text is the caller's; only the cursor is kept here.
+    val used = LocalUse.current
     var typed by remember { mutableStateOf(TextFieldValue(value)) }
     val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
     Column(modifier.fillMaxWidth().staysInSight(focused && singleLine)) {
         BasicTextField(
             value = typed.copy(text = value),
             onValueChange = {
+                used()
                 typed = it
                 if (it.text != value) onValueChange(it.text)
             },
@@ -83,8 +73,6 @@ fun BareField(
             singleLine = singleLine,
             textStyle = style.copy(color = colours.onSurface),
             cursorBrush = SolidColor(colours.primary),
-            // A one-line field here is a title with a body under it, so its key goes on to the body,
-            // the way a notes app moves from the title to the text.
             keyboardOptions = remember(singleLine) {
                 keyboardFor(FieldInput.Prose, secret = false)
                     .copy(imeAction = if (singleLine) ImeAction.Next else ImeAction.Default)

@@ -23,13 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The application as a whole, in windows wider than a phone held upright.
- *
- * Drawn from [Root] rather than screen by screen, because what changes with the width is how
- * the screens are put together: past a certain width the list stays on the left and the entry
- * opens beside it. A picture of one screen would not show that.
- */
+/** Drawn from [Root], because what the width changes is how the screens are put together. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -65,7 +59,6 @@ class WideWindowRenderTest {
         return model to github
     }
 
-    /** Drawn in every wide window, and read in each as a screen reader reads it: the layouts differ. */
     private fun drawAndAudit(name: String, content: @Composable () -> Unit) {
         ScreenRenderer.drawEverywhere(name, phones = WideWindows, content = content)
         for (window in WideWindows) SemanticsAudit.assertAccessible("$name-${window.name}", window, content)

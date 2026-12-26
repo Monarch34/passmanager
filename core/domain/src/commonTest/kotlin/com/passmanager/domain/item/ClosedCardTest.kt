@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** What a closed card and a masked row are drawn from, without the secret as text (ADR-0013). */
 class ClosedCardTest {
 
     private val numbers = listOf(

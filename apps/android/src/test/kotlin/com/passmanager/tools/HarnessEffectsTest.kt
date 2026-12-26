@@ -14,15 +14,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The harness's own proof, and the only test here whose subject is the harness.
- *
- * Every picture of a screen that loads something depends on two things the renderer cannot
- * assert about itself: that effects start, and that the state they write is drawn. Both were
- * silently false — the first for every test method after the first in a class, the second
- * always — and the pictures still looked plausible. Two methods, because one passing method
- * proves nothing: the failure begins at the second.
- */
+/** [ScreenRenderer]'s own proof. Two methods, because an effect that never starts shows only from the second on. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -33,7 +25,7 @@ class HarnessEffectsTest {
         ScreenRenderer.render(Phones.first(), dark = false, hasCamera = true, fontScale = 1f) {
             var loaded by remember { mutableStateOf("before") }
             LaunchedEffect(Unit) {
-                // Simulated time, for as long as `rememberArmed` holds back a yes.
+                // Simulated time, close to what `rememberArmed` waits.
                 delay(700)
                 loaded = "after"
             }

@@ -25,28 +25,7 @@ import com.passmanager.domain.item.ItemCategory
 import com.passmanager.ui.theme.style
 import com.passmanager.ui.theme.tint
 
-/**
- * What an entry looks like before its name is read: its brand's logo when [brand] has one, the
- * first letter of its title when not, and the kind's glyph when the title does not start with a
- * letter or digit either. The letter and the glyph are in the brand's colour when only that is
- * known, else in the kind's.
- *
- * It replaces the 3dp stripe v2 shipped with. The stripe was the same information in a form that
- * needed the legend to be known first; a tile does not. The letter is there because twenty logins
- * under one key glyph look alike, and the eye finds a G before it has read GitHub; the kind stays
- * in the colour, and the detail screen says it as a word.
- *
- * The tile is the tint at [Metrics.Alpha.TILE] and its mark — letter or glyph — is the tint at
- * full strength, which is what keeps one component readable on both a near-white and a near-black
- * surface. `DesignTest` measures the pair on both, blend included.
- *
- * A logo is held to the same pair: [BrandMark] carries a colour per theme that clears 3:1 on
- * the tile it makes (R-ICON-06), so a brand's own colour is used wherever it can be.
- *
- * It says nothing to a screen reader: the title is already in the row's text, and a list of
- * twenty entries that announced each one's first letter before its name would be a list nobody
- * listens to.
- */
+/** The brand's logo, else the first letter of the title, else the kind's glyph. Silent: the title is beside it. */
 @Composable
 fun CategoryTile(
     category: ItemCategory,
@@ -71,8 +50,7 @@ fun CategoryTile(
         return
     }
     Box(modifier.tile(size, tint, shape), contentAlignment = Alignment.Center) {
-        // Sized in dp, like the glyph it stands in for: the tile does not grow with the owner's
-        // text size, so a letter that did would leave it at twice the font scale.
+        // In dp: the tile does not grow with the text size, so its letter must not.
         val fontSize = with(LocalDensity.current) { glyphSize.dp.toSp() }
         Text(
             letter,
@@ -83,21 +61,12 @@ fun CategoryTile(
                 fontSize = fontSize,
                 lineHeight = fontSize,
                 fontWeight = FontWeight.SemiBold,
-                // Centred on the letter rather than on the line around it, which carries room
-                // for descenders a capital does not have.
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
             ),
         )
     }
 }
 
-/**
- * The same tile for anything that is not an entry — a settings row, an attachment, a section.
- *
- * Kept as one component because the arithmetic that makes it readable is the part worth sharing:
- * the tile is the colour at [Metrics.Alpha.TILE] and the glyph is the colour at full strength,
- * which is the pair that clears 3:1 on a near-white surface and on a near-black one.
- */
 @Composable
 fun GlyphTile(
     glyph: String,
@@ -112,10 +81,7 @@ fun GlyphTile(
     }
 }
 
-/**
- * A logo's share of the glyph's box. Material glyphs leave two of their 24 units empty on each
- * side and Simple Icons fill all 24, so at 20/24 of the box a logo's ink is a glyph's size.
- */
+/** Material glyphs leave 2 of 24 units empty at each side, brand logos none: this makes the two look one size. */
 private const val LogoShare = 20f / 24f
 
 private fun Modifier.tile(size: Int, tint: Color, shape: Shape): Modifier =

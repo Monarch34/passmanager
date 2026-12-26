@@ -98,11 +98,6 @@ class VaultSessionTest {
         assertEquals(listOf("Keep"), session.items.map { it.payload.title })
     }
 
-    /**
-     * Every change is written through, so the file on disk is never behind what the screen
-     * shows. A session that mutated only its own list would look correct until the app was
-     * killed.
-     */
     @Test
     fun `every edit reaches the store`() {
         val (store, session) = open()
@@ -114,11 +109,6 @@ class VaultSessionTest {
         assertEquals(before + 3, store.writes)
     }
 
-    /**
-     * The whole vault is decrypted while open, so a search can match a password or a line of
-     * notes. Version 1 matched only the title, the address and the category label, which
-     * meant an entry could not be found by the username it was saved under.
-     */
     @Test
     fun `search reaches fields version 1 could not`() {
         val (_, session) = open()
@@ -131,11 +121,7 @@ class VaultSessionTest {
         assertEquals(1, session.search("   ").size, "a blank query matches everything")
     }
 
-    /**
-     * `String.lowercase()` turns İ into `i` plus a combining dot, so a title containing it
-     * stops matching a query typed without one. That silently breaks search for the
-     * alphabet this project's first users type in.
-     */
+    /** `lowercase()` turns İ into `i` plus a combining dot, which a plain query would not match. */
     @Test
     fun `search folds Turkish dotted and dotless letters`() {
         val (_, session) = open()
@@ -155,11 +141,10 @@ class VaultSessionTest {
         assertTrue(session.isLocked)
         assertFailsWith<IllegalStateException> { session.save(login("After")) }
         assertFailsWith<IllegalStateException> { session.search("anything") }
-        // Locking twice is not an error; the second call has nothing left to destroy.
+        // Locking twice is not an error.
         session.lock()
     }
 
-    /** A save keeps the salt and cost the vault was created with; it never re-derives. */
     @Test
     fun `saving does not change the vault's derivation parameters`() {
         val (store, session) = open()
@@ -174,18 +159,13 @@ class VaultSessionTest {
 
     @Test
     fun `an old password is findable`() {
-        // The only reason the history is kept is to answer "have I used this one before",
-        // and a list nothing can search cannot answer it.
         val (_, session) = openWithBank()
         assertEquals(1, session.search("hunter2").size)
     }
 
     @Test
     fun `a card security code does not match everything`() {
-        // Three digits are a substring of most card and account numbers in any vault, which
-        // is exactly why the security code is the one secret left out of the index. The bank
-        // here matches on its account number and should; the card, whose only 447 is its
-        // security code, must not.
+        // The bank matches on its account number; the card's only 447 is its security code.
         val (_, session) = openWithBank()
         assertEquals(listOf("Bank"), session.search("447").map { it.payload.title })
     }
@@ -246,8 +226,6 @@ class TombstoneTest {
 
     @Test
     fun `deleting an item records that it was deleted`() {
-        // The knowledge that a deletion happened is destroyed at the instant of the deletion,
-        // so this is the only moment it can be written down.
         val (_, session) = open()
         val item = session.note("Old account")
         session.delete(item.id, now = 1_700_000_050_000)
@@ -259,9 +237,6 @@ class TombstoneTest {
 
     @Test
     fun `a tombstone names nothing but an identifier and a time`() {
-        // A record saying what was deleted outlives the item it names, which is the opposite
-        // of deleting it. This is enforced by the type, and the test is here so that widening
-        // it later is a deliberate act with a failing test attached.
         val (store, session) = open()
         val item = session.note("Extremely Secret Bank")
         session.delete(item.id, now = 1_700_000_050_000)
@@ -269,8 +244,6 @@ class TombstoneTest {
         val reopened = Secret.ofUtf8(TestPassphrase).use { Vault.unlock(store, InMemoryBlobs(), it) }
         assertIs<UnlockResult.Unlocked>(reopened)
         assertEquals(1, reopened.session.deletions.size)
-        // Weak, and worth having anyway: the title of a deleted entry must not survive
-        // anywhere in the file, tombstone included.
         assertFalse(store.bytes!!.decodeToString().contains("Extremely Secret Bank"))
     }
 
@@ -299,7 +272,6 @@ class TombstoneTest {
 
     @Test
     fun `an item that comes back takes its tombstone with it`() {
-        // Otherwise the next merge would remove what was just restored.
         val (_, session) = open()
         val item = session.note("Old account")
         session.delete(item.id, now = 1_700_000_050_000)

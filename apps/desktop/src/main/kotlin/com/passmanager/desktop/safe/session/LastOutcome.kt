@@ -4,11 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/**
- * The one line the safe says: something that was refused, or something that was done and is worth
- * saying. The next thing asked of the safe clears it. One for the whole safe, because a save
- * refused by a replaced vault is read on the lock screen it leads to.
- */
+/** One for the whole safe: a save refused because the vault was replaced is read on the lock screen it leads to. */
 class LastOutcome {
     var failure by mutableStateOf<String?>(null)
         private set

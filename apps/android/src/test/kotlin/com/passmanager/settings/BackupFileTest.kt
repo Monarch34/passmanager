@@ -154,6 +154,20 @@ class BackupFileTest {
     }
 
     @Test
+    fun `R-EXPORT-04 the empty file made for a backup is deleted when the vault locked meanwhile`() {
+        for (before in listOf("", "older")) {
+            val model = openVault().apply { addPassport() }
+            document.writeText(before)
+            model.lock()
+            model.settingsModel.writeExport(place) {}
+            worker.runAll()
+
+            assertEquals("The vault locked before the backup was saved. Make the backup again.", model.failure)
+            assertEquals(before.isNotEmpty(), document.exists())
+        }
+    }
+
+    @Test
     fun `R-EXPORT-04 an older backup is left as it was when it cannot be opened`() {
         val model = openVault().apply { addPassport() }
         document.writeText("older")

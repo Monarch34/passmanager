@@ -1,5 +1,6 @@
 package com.passmanager.desktop.link
 
+import com.passmanager.desktop.data.steadyMillis
 import com.passmanager.link.DesktopLink
 import com.passmanager.link.LinkSettings
 import java.io.IOException
@@ -15,23 +16,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The sockets around a [DesktopLink].
+ * The sockets around a [DesktopLink]. The machine is not thread-safe, so every call into it and every output it returns
+ * is handled on one thread. Keeps nothing of the phone's: no buffer, no log.
  *
- * The machine is pure and single-owner; this is the only place that owns it. Every call into
- * it — an accepted connection, bytes read, a drop, the clock, a user action — is queued on
- * one thread, so `accept`, `receive` and `tick` can never interleave, and every `Output` the
- * machine returns is applied on that same thread: `Send` writes to the connection's socket,
- * `Close` closes it, and the rest go to [onOutputs] for the window to render.
- *
- * ### What this class does not do
- *
- * It keeps nothing. There is no buffer of frames, no log, no cache of the entry list — the
- * bytes go from the socket to the machine and back — and it holds no reference to anything
- * the machine has already destroyed. Invariant I1 of ADR-0001 is the machine's; this class
- * only has to avoid adding a place where phone data could rest, and it has none.
- *
- * One listening socket, bound to the one private address the QR names, opened when the
- * session starts and closed with it: nothing listens while nothing is pairing.
+ * It listens only while a session lives, on the one private address the QR names.
  */
 class LinkServer private constructor(
     private val link: DesktopLink,
@@ -51,7 +39,6 @@ class LinkServer private constructor(
     private var ticker: ScheduledFuture<*>? = null
     @Volatile private var closed = false
 
-    /** Starts accepting. The first output the window sees is the QR. */
     fun start() {
         executor.execute { apply(link.tick(clock())) }
         onOutputs(listOf(DesktopLink.Output.ShowQr(link.qrText)))
@@ -59,13 +46,11 @@ class LinkServer private constructor(
         Thread({ acceptLoop() }, "passmanager-link-accept").apply { isDaemon = true }.start()
     }
 
-    /** Runs a user action against the machine on its thread. */
     fun submit(action: (DesktopLink, Long) -> List<DesktopLink.Output>) {
         if (closed) return
         executor.execute { apply(action(link, clock())) }
     }
 
-    /** Ends the session, tells the phone, and releases every socket and thread. */
     fun close() {
         if (closed) return
         closed = true
@@ -86,8 +71,7 @@ class LinkServer private constructor(
             } catch (_: IOException) {
                 break
             }
-            // One machine on the network may not take every pending slot the phone needs
-            // (ADR-0010 §3). Its extra connection is closed here, before the machine sees it.
+            // One address may not take every pending slot the phone needs; this is closed before the machine sees it.
             val from = socket.inetAddress
             if (sockets.values.count { it.inetAddress == from } >= MaxConnectionsPerAddress) {
                 try {
@@ -121,7 +105,7 @@ class LinkServer private constructor(
                 executor.execute { apply(link.receive(id, bytes, clock())) }
             }
         } catch (_: IOException) {
-            // The socket was closed, by us or by the peer; either way the connection is over.
+            // Closed by us or by the peer: the connection is over.
         }
         buffer.fill(0)
         if (!closed) executor.execute {
@@ -130,7 +114,7 @@ class LinkServer private constructor(
         }
     }
 
-    /** On the link thread: sockets first, then the window. */
+    /** Only on the link thread. */
     private fun apply(outputs: List<DesktopLink.Output>) {
         if (outputs.isEmpty()) return
         for (output in outputs) {
@@ -158,15 +142,12 @@ class LinkServer private constructor(
     }
 
     companion object {
-        /**
-         * Binds a listening socket to [address] on a random high port and builds the session
-         * around it. The socket exists before the machine so the QR can name the port.
-         */
+        /** The socket comes first, so that the QR can name its port. */
         fun open(
             name: String,
             address: InetAddress,
             settings: LinkSettings = LinkSettings(),
-            clock: () -> Long = System::currentTimeMillis,
+            clock: () -> Long = ::steadyMillis,
             onOutputs: (List<DesktopLink.Output>) -> Unit,
         ): LinkServer {
             val serverSocket = ServerSocket()
@@ -178,19 +159,14 @@ class LinkServer private constructor(
                 port = serverSocket.localPort,
                 settings = settings,
                 now = clock(),
+                timeOfDay = { System.currentTimeMillis() },
             )
             return LinkServer(link, serverSocket, onOutputs, clock)
         }
 
-        /** A few pending connections; the machine caps them at four anyway. */
         private const val Backlog = 8
 
-        /**
-         * Open connections one remote address may hold: two of the machine's four pending
-         * slots at most, so the phone on another address always finds one. Open rather than
-         * pending, because only the machine knows which handshakes completed; the phone needs
-         * two at most, its session and one reconnect (R-LINK-07).
-         */
+        /** Leaves two of the machine's four pending slots to other addresses. A phone needs two: its session and one reconnect. */
         const val MaxConnectionsPerAddress = 2
     }
 }

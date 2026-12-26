@@ -229,8 +229,6 @@ class SafeModelTest {
         assertFalse(store.exists())
     }
 
-    // ── Import limits (ADR-0010 §4, §5) ─────────────────────────────────────
-
     private fun limitedVault(maxImportBytes: Int): SafeModel =
         Fixtures.holder(maxImportBytes = maxImportBytes).apply { unlocking.create(Fixtures.Passphrase) }
 
@@ -285,9 +283,7 @@ class SafeModelTest {
         assertEquals(1, vault.entries.items.size)
     }
 
-    // ── Big backups ─────────────────────────────────────────────────────────
-
-    /** A backup with an entry and its two scans, and a safe that has it on its screen. */
+    /** A backup of one entry with two attachments, previewed in another safe. */
     private fun previewing(blobs: Fixtures.MemoryBlobStore, worker: CoroutineDispatcher): SafeModel {
         val source = Fixtures.holder().apply { unlocking.create(Fixtures.Passphrase) }
         source.entries.save(Fixtures.sampleItems().first())
@@ -324,7 +320,7 @@ class SafeModelTest {
         assertEquals(emptyList(), Fixtures.transferFolder.list()?.toList())
     }
 
-    /** A restore stopped before its first attachment, for as long as [meanwhile] runs; then it goes on. */
+    /** Runs [meanwhile] while a restore is stopped before its first attachment. */
     private fun whileRestoring(meanwhile: (SafeModel, Fixtures.MemoryBlobStore, goOn: () -> Unit) -> Unit) {
         val blobs = Fixtures.MemoryBlobStore()
         val safe = previewing(blobs, Dispatchers.IO)
@@ -396,7 +392,7 @@ class SafeModelTest {
         val blobs = Fixtures.MemoryBlobStore()
         val target = passphrase { Vault.create(JvmVaultFileStore(folder), blobs, it, cheap) }
         val ready = passphrase { target.read(file, it, 1) } as ImportRead.Ready
-        // As long as a phone takes to see one through to the disk.
+        // About as long as a phone takes to force one to the disk.
         blobs.beforeWrite = { Thread.sleep(25) }
 
         val restore = CompletableFuture.runAsync { ready.apply() }

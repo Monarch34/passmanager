@@ -45,20 +45,14 @@ import com.passmanager.desktop.ui.theme.FieldShape
 
 internal const val CodeLength = 6
 
-/**
- * The pairing code, a box to a digit and grouped as the phone groups it: 482 913.
- *
- * It is one field, not six, so a paste, Backspace and a screen reader find one code. Its caret
- * stays behind the last digit, and the box the next digit goes to is the one with the ring. Only
- * the whole code can be selected, to be typed over, and then every box in use has it.
- */
+/** One field drawn as six boxes, so that paste, Backspace and a screen reader see one code. Only the whole can be selected. */
 @Composable
 internal fun CodeField(
     code: String,
     onCodeChange: (String) -> Unit,
     onSubmit: () -> Unit,
     focusRequester: FocusRequester,
-    /** What was wrong with the last code; said in red until a new one is begun. */
+    /** What was wrong with the last code; red until a new one is begun. */
     status: String?,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -97,7 +91,7 @@ internal fun CodeField(
                             }
                         }
                     }
-                    // What is typed is drawn in the boxes; the field itself has to be somewhere.
+                    // The boxes show the digits; the real field only has to exist.
                     Box(Modifier.alpha(0f)) { text() }
                 }
             },
@@ -135,13 +129,12 @@ private fun RowScope.Digit(digit: Char?, ringed: Boolean, wrong: Boolean) {
     }
 }
 
-/** The digits of [typed]; a whole code pasted behind [code] is a second try and takes its place. */
+/** A whole code pasted behind [code] replaces it. */
 private fun codeAfter(code: String, typed: String): String {
     val digits = typed.filter { it in '0'..'9' }
     val added = digits.removePrefix(code)
     return (if (added.length >= CodeLength) added else digits).take(CodeLength)
 }
 
-/** A little taller than wide, as a box for one character is. */
 private const val DigitHeight = 56
 private val DigitStyle = CodeStyle.copy(fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = 0.sp)

@@ -2,12 +2,6 @@ import PassManagerKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Taking a copy off the phone, and putting one back.
-///
-/// There is no account and no server, so this is the only way a vault ever leaves this device
-/// and the only way one arrives. Both sit under one heading because they are two directions
-/// of the same thing, and because whoever is looking for "backup" needs to find "restore"
-/// beside it rather than discover later that it was never there.
 struct TransferSection: View {
     @EnvironmentObject private var session: AppSession
 
@@ -74,8 +68,6 @@ struct TransferSection: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.onSurfaceVariant)
         }
-        // The bytes exist before a destination does, so where to put them is asked the moment
-        // they are ready rather than before the passphrase has even been typed.
         .onChange(of: session.pendingExport != nil) { ready in exporting = ready }
         .fileExporter(
             isPresented: $exporting,
@@ -182,18 +174,17 @@ struct TransferSection: View {
         .disabled(session.busy)
     }
 
-    /// Removals are named rather than counted: it is the only outcome that destroys something
-    /// already here, and there is no undo anywhere in this application.
+    /// Names the removals: they are the only outcome that destroys something, and there is no undo.
     private func describe(_ preview: ImportPreview) -> String {
         let damaged = preview.attachmentsDamaged == 1
             ? "1 attachment in this file is damaged and won't be imported."
             : "\(preview.attachmentsDamaged) attachments in this file are damaged and won't be imported."
-        // What the file holds otherwise than the vault, which importing it leaves as it is.
+        // What differs from the vault and stays as it is.
         var left: [String] = []
         if preview.newerHere > 0 { left.append("Changed here later, so kept as they are here: \(preview.newerHere)") }
         if preview.deletedHere > 0 { left.append("Deleted here later, so they stay deleted: \(preview.deletedHere)") }
         if preview.isEmpty {
-            // Nothing left as it is and nothing damaged: only then is all of the file here.
+            // Only then is all of the file here.
             if left.isEmpty && preview.attachmentsDamaged == 0 {
                 return "This vault already holds everything that file has."
             }
@@ -217,11 +208,7 @@ struct TransferSection: View {
     }
 }
 
-/// The export, as something the Files app can be handed.
-///
-/// Read-only on purpose: this type exists to write one file that already exists in memory,
-/// and giving it a reading initialiser would invite using it as a general document type for
-/// a format whose reader is the shared core.
+/// The export for the Files app. Write-only: the shared core is what reads this format.
 struct VaultFileDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.data]
 
@@ -253,10 +240,8 @@ struct PassphrasePrompt: View {
     @State private var passphrase = ""
     @State private var again = ""
 
-    /// A length rule belongs on a passphrase being *chosen*, never on one being *entered*.
-    /// `repeated` is what distinguishes the two, and applying the minimum to both would make
-    /// a file whose passphrase is seven characters impossible to open — the file's passphrase
-    /// is whatever it already is, and this screen does not get a vote.
+    /// The length rule is for a passphrase being chosen (`repeated`), never for one being entered: a
+    /// file sealed with a short passphrase must still open.
     private var ready: Bool {
         (repeated ? PassphrasePolicy.shared.accepts(text: passphrase) : !passphrase.isEmpty) &&
             (!repeated || passphrase == again) &&

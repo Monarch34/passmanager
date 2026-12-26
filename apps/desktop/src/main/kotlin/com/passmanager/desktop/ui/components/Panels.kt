@@ -64,7 +64,6 @@ import com.passmanager.domain.item.ItemCategory
 import com.passmanager.domain.item.ItemPayload
 import com.passmanager.domain.item.VaultItem
 
-/** The grouped block the whole design is built from: rows that belong together, on one surface. */
 @Composable
 fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -77,7 +76,6 @@ fun PanelCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
     )
 }
 
-/** Between two rows of a card, starting where the rows' text starts. */
 @Composable
 fun PanelRowDivider(inset: Dp = Metrics.Space.M.dp) {
     HorizontalDivider(
@@ -87,10 +85,6 @@ fun PanelRowDivider(inset: Dp = Metrics.Space.M.dp) {
     )
 }
 
-/**
- * A row inside a [PanelCard]. Clickable rows answer the pointer with the hand and the state layer,
- * so a row that opens something looks like one before it is pressed.
- */
 @Composable
 fun PanelRow(
     onClick: (() -> Unit)? = null,
@@ -115,20 +109,13 @@ fun PanelRow(
     )
 }
 
-/**
- * A row of a list pane: no card around it, a rounded highlight under the one that is open.
- *
- * A list is the window's index, read top to bottom and pointed at; boxing every row would draw a
- * grid the eye has to look through.
- */
 @Composable
 fun ListRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Open, but not what the keyboard acts on: marked without the colour that says it is. */
+    /** Open, but the keyboard does not act on it. */
     quiet: Boolean = false,
-    /** The pointer marks what it is over. */
     hover: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -140,7 +127,7 @@ fun ListRow(
     val touch = remember { MutableInteractionSource() }
     val hovered by touch.collectIsHoveredAsState()
     val focused by touch.collectIsFocusedAsState()
-    // Fainter than the mark of a row that is open.
+    // Fainter than the mark of an open row.
     val over = when {
         focused && !selected -> FocusedRow
         focused || hovered && hover -> HoveredRow
@@ -149,7 +136,7 @@ fun ListRow(
     Row(
         modifier
             .fillMaxWidth()
-            // Apart, so the one pointed at beside the one that is open does not read as two open.
+            // A gap, so that an open row and a hovered one beside it do not read as two open rows.
             .padding(horizontal = RowMargin, vertical = Metrics.Stroke.HAIRLINE.dp)
             .clip(ListRowShape)
             .background(fill)
@@ -167,7 +154,6 @@ fun ListRow(
 private const val HoveredRow = 0.1f
 private const val FocusedRow = 0.24f
 
-/** A list row's two lines: what it is called and the one thing that tells it from its neighbours. */
 @Composable
 fun RowText(title: String, subtitle: String?, modifier: Modifier = Modifier, titleColour: Color = Color.Unspecified) {
     Column(modifier) {
@@ -178,7 +164,6 @@ fun RowText(title: String, subtitle: String?, modifier: Modifier = Modifier, tit
     }
 }
 
-/** What a setting is called and the app's own sentence about it, which goes on to a second line where a [RowText] ends. */
 @Composable
 fun SettingText(
     title: String,
@@ -192,13 +177,9 @@ fun SettingText(
     }
 }
 
-/**
- * The room a list row gives its text: an ordinary name and address fit, and a longer one ends
- * here, not against the row's button.
- */
+/** Ends a long name before it reaches the row's button. */
 fun RowScope.listRowText(): Modifier = Modifier.weight(1f).wrapContentWidth(Alignment.Start).widthIn(max = 400.dp)
 
-/** A group's heading, on the line its rows' text starts on. */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Row(
@@ -218,7 +199,6 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, action: (@Composa
     }
 }
 
-/** A sentence under a group that says what it means, when the group cannot say it itself. */
 @Composable
 fun SectionFootnote(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -229,10 +209,7 @@ fun SectionFootnote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * The strip at the top of a pane: the way back as a glyph, the pane's name, and what acts on it.
- * [title] may be empty when the pane's own hero says what it is.
- */
+/** [title] may be empty when the pane's content already names it. */
 @Composable
 fun PaneHeader(
     title: String,
@@ -246,7 +223,7 @@ fun PaneHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Metrics.Space.XS.dp),
     ) {
-        // The glyph stands on the pane's margin, over what is under it; the button's own edge is further out.
+        // Lines the glyph, not the button's edge, up with the pane's margin.
         if (onBack != null) IconAction(backGlyph, backLabel, onClick = onBack, Modifier.offset(x = -IconActionInset))
         Text(
             title,
@@ -259,12 +236,7 @@ fun PaneHeader(
     }
 }
 
-/**
- * An outcome worth reading: a failure in the error container with a warning glyph, anything else
- * in the accent's quiet container. Announced when it appears, because it usually answers a click
- * made somewhere else on the screen. As wide as its words unless [modifier] says otherwise; one
- * that stays until it is read is closed with [onDismiss].
- */
+/** Announced when it appears, because it usually answers a click made elsewhere. [onDismiss] is for one that stays until closed. */
 @Composable
 fun StatusBanner(text: String?, isError: Boolean, modifier: Modifier = Modifier, onDismiss: (() -> Unit)? = null) {
     if (text == null) return
@@ -294,7 +266,6 @@ fun StatusBanner(text: String?, isError: Boolean, modifier: Modifier = Modifier,
     }
 }
 
-/** A glyph on a round plate: the mark at the top of a gate and of an empty pane. */
 @Composable
 fun GlyphPlate(glyph: String, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Box(
@@ -307,10 +278,6 @@ fun GlyphPlate(glyph: String, modifier: Modifier = Modifier, tint: Color = Mater
     }
 }
 
-/**
- * What a pane says when it has nothing to show, in the middle of the space it has: a glyph, a
- * sentence of what is missing, a sentence of what to do, and the doing when there is one.
- */
 @Composable
 fun PanelEmptyState(
     glyph: String,
@@ -347,17 +314,10 @@ fun PanelEmptyState(
     }
 }
 
-/**
- * A card, at the size a list row gives it: its colour, its brand and nothing else.
- *
- * The phone draws the same plate from the same two values, because a card the owner recognises
- * by its colour on one screen and by a generic tile on another is two different products. What
- * differs is the size, as it does for every tile here.
- */
+/** A card at the size of a list tile: its colour and its brand. */
 @Composable
 fun CardPlate(colour: Int, digits: String, size: Int = Metrics.Size.TILE_DESKTOP) {
-    // Inside a square of the tile's own size, so a list of mixed kinds still has one straight
-    // left edge — the thing the tiles were made uniform for in the first place.
+    // Inside a square of the tile's size, so that a mixed list keeps a straight left edge.
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
@@ -384,31 +344,18 @@ fun CardPlate(colour: Int, digits: String, size: Int = Metrics.Size.TILE_DESKTOP
     }
 }
 
-/**
- * The leading mark of any row: a card's own plate when it is a card, the kind's tile when not,
- * wearing [brand] when the entry has one.
- */
 @Composable
 fun ItemTile(item: VaultItem, brand: BrandMark? = null, size: Int = Metrics.Size.TILE_DESKTOP) {
     val card = item.payload as? ItemPayload.Card
     if (card != null) {
-        // What a closed card shows, from the field's bytes: a list draws every card, and none
-        // of their numbers becomes text for it (ADR-0013).
+        // Read from the field's bytes, so that no card number becomes text just to draw a list (ADR-0013).
         CardPlate(card.colour, CardNumber.closedView(card.cardNumber), size)
     } else {
         CategoryTile(item.category, item.payload.title, brand, size)
     }
 }
 
-/**
- * The phone's tile at the desktop's size: the entry's [brand] logo when it has one, else the first
- * letter of the title, else the kind's glyph when the title does not start with a letter or digit,
- * both in the brand's colour when only that is known and in the kind's when not. The letter comes
- * from the same rule as the phone's ([monogram]), so one entry wears one letter on both. Every row
- * wears the same tile whatever its kind, so the list's left edge is one straight line.
- *
- * A logo takes the plate in its own colour, chosen per theme to read on that plate (R-ICON-06).
- */
+/** The brand's logo, else the title's first letter, else the kind's glyph. In the brand's colour when it is known. */
 @Composable
 fun CategoryTile(
     category: ItemCategory,
@@ -432,7 +379,7 @@ fun CategoryTile(
         } else if (letter == null) {
             Glyph(category.style.glyph, label = null, size = glyph, tint = tint)
         } else {
-            // In dp, like the glyph, and silent: the title beside it is the row's name.
+            // In dp, like the glyph.
             val fontSize = with(LocalDensity.current) { glyph.dp.toSp() }
             Text(
                 letter,
@@ -457,8 +404,5 @@ private const val PlateSize = 56
 private const val EmptyStateWidth = 340
 internal val ListRowShape = RoundedCornerShape(Metrics.Radius.TILE.dp)
 
-/**
- * A logo's share of the glyph's square. Simple Icons fill the whole 24 units where a glyph
- * leaves a margin, so a logo at the glyph's size looks a size larger than its neighbours.
- */
+/** Logos fill their whole square and glyphs leave a margin, so a logo is drawn smaller to look the same size. */
 private const val LogoShare = 20f / 24f

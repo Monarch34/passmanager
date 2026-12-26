@@ -10,13 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * The picture the pairing pane shows, read back by the decoder the phone uses.
- *
- * The QR's text is the handshake's prologue, byte for byte, so "it scans" is not enough: what
- * comes out of the picture has to be exactly what went in, including a computer name with
- * letters outside ASCII.
- */
+/** Read back by the decoder the phone uses. The text is the handshake's prologue, so every byte must survive. */
 class QrImageTest {
 
     private val text =
@@ -40,7 +34,7 @@ class QrImageTest {
         val image = renderQr(text, 372).toAwtImage()
         assertEquals(image.width, image.height)
         assertTrue(image.width <= 372, "never larger than asked")
-        // A whole number of pixels per module means the side divides evenly into modules.
+        // A whole number of pixels to a module, so the side divides evenly.
         val white = 0xFFFFFF
         var border = 0
         while ((image.getRGB(border, image.height / 2) and 0xFFFFFF) == white) border++
@@ -53,8 +47,7 @@ class QrImageTest {
     fun `a size too small for the code draws one pixel to a module rather than nothing`() {
         val tiny = renderQr(text, 16).toAwtImage()
         val roomy = renderQr(text, 372).toAwtImage()
-        // The same number of modules across, at a scale of one: no scanner reads that, and the
-        // pane never asks for it, but a window dragged very small must not divide by zero.
+        // The same number of modules, one pixel each. No scanner reads it, but a tiny window must not divide by zero.
         assertTrue(tiny.width > 16 && roomy.width % tiny.width == 0)
     }
 }

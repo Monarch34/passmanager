@@ -9,9 +9,11 @@ import com.passmanager.domain.item.VaultItem
 import com.passmanager.domain.item.secretFields
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** What a session leaves of its secrets, and how it searches them without text (ADR-0013). */
 class SecretsAfterLockTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -48,8 +50,6 @@ class SecretsAfterLockTest {
 
     @Test
     fun `R-CRYPTO-05 a query does not match across two fields`() {
-        // Each secret is compared on its own: the end of the account number and the start of
-        // the password are two fields, not one text.
         val session = session()
         assertEquals(listOf("Bank"), session.titles("0006"))
         assertEquals(listOf("Bank"), session.titles("current"))
@@ -65,6 +65,79 @@ class SecretsAfterLockTest {
         session.lock()
         val alive = held.flatMap { item -> item.payload.secretFields().filter { !it.isDestroyed }.map { item.payload.title } }
         assertEquals(emptyList(), alive, "secret fields still readable after the lock")
+    }
+
+    private val store = InMemoryVaultStore()
+    private val record = MemoryFreshness()
+
+    private fun empty() = Secret.ofUtf8(TestPassphrase).use { Vault.create(store, InMemoryBlobs(), it, cheap, record) }
+
+    private fun note(text: String) = item(ItemPayload.Note("Wi-Fi", notes = SecretText.of(text)))
+
+    private val VaultItem.erased: Boolean get() = payload.secretFields().all { it.isDestroyed }
+
+    @Test
+    fun `R-CRYPTO-05 locking erases what this session replaced and deleted but not before`() {
+        val session = empty()
+        val first = note("first")
+        val second = first.copy(payload = ItemPayload.Note("Wi-Fi", notes = SecretText.of("second")))
+        val deleted = note("deleted")
+        session.save(first)
+        session.save(second)
+        session.save(deleted)
+        session.delete(deleted.id, now = 2)
+        // A screen may still draw them.
+        assertTrue(listOf(first, second, deleted).none { it.erased })
+        session.lock()
+        assertEquals(listOf(true, true, true), listOf(first, second, deleted).map { it.erased })
+    }
+
+    @Test
+    fun `R-CRYPTO-05 locking erases what could not be saved and lets it be tried again before`() {
+        val session = empty()
+        val alone = note("alone")
+        val changed = note("changed")
+        store.full = true
+        assertFails { session.save(alone) }
+        assertFails { session.save { listOf(changed) } }
+        store.full = false
+        assertTrue(listOf(alone, changed).none { it.erased })
+        session.lock()
+        assertEquals(listOf(true, true), listOf(alone, changed).map { it.erased })
+
+        val late = note("late")
+        assertFailsWith<IllegalStateException> { session.save(late) }
+        assertTrue(late.erased, "the lock came first")
+    }
+
+    @Test
+    fun `R-CRYPTO-05 an older file that locks the session leaves nothing of the change that found it`() {
+        val session = empty()
+        val old = store.bytes!!.copyOf()
+        session.save(note("newer"))
+        store.bytes = old
+        val refused = note("refused")
+        assertFailsWith<VaultRolledBack> { session.save(refused) }
+        assertTrue(refused.erased)
+    }
+
+    @Test
+    fun `R-CRYPTO-05 locking erases what was read from a backup whether restored or not`() {
+        val other = empty()
+        other.save(note("in the backup"))
+        val file = Secret.ofUtf8(OtherPassphrase).use { other.export(it, cheap).file }
+        fun preview(session: VaultSession) =
+            assertIs<ImportRead.Ready>(Secret.ofUtf8(OtherPassphrase).use { session.read(file, it, now = 1_800_000_000_000) })
+
+        val session = Secret.ofUtf8(TestPassphrase).use { Vault.create(InMemoryVaultStore(), InMemoryBlobs(), it, cheap) }
+        val refused = preview(session)
+        refused.discard()
+        val restored = preview(session)
+        restored.apply()
+        val read = listOf(refused, restored).map { it.preview.added.single() }
+        assertTrue(read.none { it.erased })
+        session.lock()
+        assertEquals(listOf(true, true), read.map { it.erased })
     }
 
     @Test

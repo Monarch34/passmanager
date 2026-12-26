@@ -3,48 +3,28 @@ import LocalAuthentication
 import PassManagerKit
 import Security
 
-/// The vault key, kept in the Keychain behind Face ID or Touch ID.
+/// The vault key in the Keychain, behind Face ID or Touch ID: a second way in beside the passphrase.
 ///
-/// This is the second slot of the two-key model made real. There is one vault key; the
-/// passphrase path derives a key that unwraps it, and this path holds it directly behind a
-/// biometric gate. Neither can produce the other, and turning this off removes one way in
-/// without touching the vault.
+/// The Keychain makes the check, not this code: it returns no bytes until the system has authenticated
+/// the user. `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` keeps the key out of backups and off
+/// other devices, and removing the passcode destroys it.
 ///
-/// ### Why the Keychain and not a file we encrypt ourselves
-///
-/// The check is enforced by the Keychain, not by this code. An access control built with
-/// `.biometryCurrentSet` means `SecItemCopyMatching` itself refuses to return the bytes
-/// until the system has authenticated the user — so an attacker with the device and a
-/// debugger cannot skip past an `if` statement, because there is no `if` statement to skip.
-/// An app that read a flag and then decided for itself would be doing exactly that.
-///
-/// ### The two attributes doing the work
-///
-/// `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` keeps the item out of every backup and
-/// off every other device, and makes it exist at all only while a passcode is set — removing
-/// the passcode destroys it rather than leaving it readable.
-///
-/// `.biometryCurrentSet`, rather than `.biometryAny`, invalidates the item the moment a face
-/// or fingerprint is added or removed. That is the whole point: someone who knows the device
-/// passcode can enrol their own face, and with `.biometryAny` that would hand them the vault.
-/// With this, enrolling destroys the key and the passphrase becomes the only way back in.
+/// `.biometryCurrentSet`, never `.biometryAny`: enrolling a face or fingerprint destroys the key, so
+/// someone who knows the device passcode cannot add their own face and open the vault.
 enum BiometricVaultKey {
 
     private static let service = "com.passmanager.ios.vault"
     private static let account = "biometric-vault-key"
 
-    /// Whether the user has turned this on. Not a secret, and deliberately not in the
-    /// Keychain: reading a protected item to find out whether it exists would prompt for a
-    /// face just to draw a button.
+    /// Not in the Keychain: reading the protected item to see if it exists would ask for a face.
     private static let enabledKey = "biometric-unlock-enabled"
 
     enum Failure: Error, Equatable {
         case unavailable
         case notEnrolled
-        /// Too many failed attempts. The system requires the passcode before biometry works
-        /// again, which this app cannot and should not ask for.
+        /// Too many failed attempts; the system wants the device passcode first.
         case lockedOut
-        /// A face or fingerprint was added or removed, so the stored key was destroyed.
+        /// A face or fingerprint was added or removed, which destroyed the stored key.
         case enrolmentChanged
         case cancelled
         case notStored
@@ -70,14 +50,11 @@ enum BiometricVaultKey {
         }
     }
 
-    // MARK: - Availability
-
     static var isAvailable: Bool {
         var error: NSError?
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
     }
 
-    /// "Face ID" or "Touch ID", so the button says what the user's device actually does.
     static var name: String {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
@@ -92,9 +69,7 @@ enum BiometricVaultKey {
         UserDefaults.standard.bool(forKey: enabledKey)
     }
 
-    // MARK: - Storing and loading
-
-    /// Saves the vault key behind a biometric gate. Replaces any key already there.
+    /// Replaces any key already there.
     static func store(_ vaultKey: Secret) -> Result<Void, Failure> {
         var accessError: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
@@ -110,7 +85,7 @@ enum BiometricVaultKey {
 
         var data = vaultKey.toByteArray().swiftData
         defer {
-            // The Keychain has its own copy by now; this one should not linger.
+            // The Keychain has its own copy by now.
             data.resetBytes(in: 0..<data.count)
         }
 
@@ -129,15 +104,14 @@ enum BiometricVaultKey {
         return .success(())
     }
 
-    /// Prompts for biometry and returns the vault key. The caller owns and must destroy it.
+    /// Prompts for biometry. The caller must destroy the key.
     static func load() -> Result<Secret, Failure> {
         guard isEnabled else { return .failure(.notStored) }
 
         let context = LAContext()
         context.localizedReason = "Unlock your vault"
-        // No passcode fallback. The passphrase is this app's fallback, and it is the one
-        // that actually protects the vault; offering the device passcode instead would let
-        // anyone who knows it open a vault they do not have the passphrase for.
+        // No device passcode as a fallback: whoever knows it could open the vault without its
+        // passphrase.
         context.localizedFallbackTitle = ""
 
         let query: [String: Any] = [
@@ -157,9 +131,7 @@ enum BiometricVaultKey {
             guard let data = result as? Data else { return .failure(.keychain(status)) }
             return .success(Secret.companion.adopt(bytes: data.kotlinBytes))
         case errSecItemNotFound:
-            // The flag says it was stored and the Keychain says it is gone, which is what
-            // `.biometryCurrentSet` does when enrolment changes. Clear the flag so the app
-            // stops offering a door that no longer exists.
+            // The flag is set but the item is gone: enrolment changed and the system destroyed it.
             forget()
             return .failure(.enrolmentChanged)
         case errSecUserCanceled:
@@ -171,7 +143,6 @@ enum BiometricVaultKey {
         }
     }
 
-    /// Turns biometric unlock off and destroys the stored key.
     static func remove() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

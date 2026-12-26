@@ -27,14 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * In the editor a tap on an attachment's tile opens it, and only the tile's own corner button
- * removes it (R-ATTACH-05).
- *
- * Both are real taps at the middle of what is touched, not semantics actions: the fault this
- * guards against was a removal target laid over the middle of the tile, which a screen reader
- * never meets and a finger always does.
- */
+/** Real taps at the middle of what is touched: a semantics action would miss a button laid over the tile. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk], qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -85,8 +78,7 @@ class EditorAttachmentTouchTest {
 
         remove.performClick()
 
-        // The question first: while one is up, the screen under it is hidden from this tree,
-        // and the tile would read as gone even though nothing took it away.
+        // The question first: while one is up, the screen under it is hidden from this tree.
         rule.onNodeWithText(removeQuestion).assertDoesNotExist()
         rule.onNodeWithContentDescription("Open $file").assertDoesNotExist()
         rule.onNode(viewer).assertDoesNotExist()

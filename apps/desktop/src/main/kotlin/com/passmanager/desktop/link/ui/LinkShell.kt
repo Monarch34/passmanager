@@ -3,7 +3,6 @@ package com.passmanager.desktop.link.ui
 import androidx.compose.runtime.Composable
 import com.passmanager.desktop.link.LinkSessionModel
 
-/** Maps the session model's screen to the pane that shows it. */
 @Composable
 fun LinkShell(model: LinkSessionModel) {
     when (val screen = model.screen) {

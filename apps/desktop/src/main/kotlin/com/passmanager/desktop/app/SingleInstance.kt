@@ -14,22 +14,16 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.StandardWatchEventKinds
 import kotlin.concurrent.thread
 
-/** Whether this launch is the one that runs (ADR-0006 §5). */
 sealed interface InstanceClaim {
     class First(val instance: SingleInstance) : InstanceClaim
 
-    /** Another launch holds the data directory; it has been asked to show its window. */
+    /** It has been asked to show its window. */
     data object AlreadyRunning : InstanceClaim
 }
 
 /**
- * The desktop runs once per data directory, as most desktop applications do. A second launch
- * opens no window: it asks the running one to come to the front, and exits.
- *
- * The claim is an OS lock on `instance.lock`, held for the life of the process; the OS drops
- * it when the process dies, so a crash never leaves the application unable to start. The ask
- * is an empty `req-show` file the running instance watches for — a file, not a socket,
- * because only `link/` opens anything on the network.
+ * One running copy per data directory. The claim is an OS lock on `instance.lock`, which the OS drops if the process
+ * dies. A later launch asks for the window through an empty `req-show` file, not a socket: only `link/` uses the network.
  */
 class SingleInstance private constructor(
     private val directory: File,
@@ -37,10 +31,7 @@ class SingleInstance private constructor(
     private val held: FileLock,
 ) : AutoCloseable {
 
-    /**
-     * Calls [onShow] on a background thread each time a later launch asks for the window, and
-     * once now if one asked while this instance was starting. Close the result to stop.
-     */
+    /** Calls [onShow] on a background thread each time a later launch asks, and at once if one already has. Close to stop. */
     fun watchShowRequests(onShow: () -> Unit): AutoCloseable {
         val watcher = FileSystems.getDefault().newWatchService()
         directory.toPath().register(watcher, StandardWatchEventKinds.ENTRY_CREATE)
@@ -51,8 +42,7 @@ class SingleInstance private constructor(
                     val key = watcher.take()
                     val asked = key.pollEvents().any { (it.context() as? Path)?.toString() == RequestName }
                     key.reset()
-                    // The file, not the event, is the request: one already taken above must not
-                    // show the window twice.
+                    // The file is the request, not the event: one taken above must not show the window twice.
                     if (asked && takeRequest()) onShow()
                 }
             } catch (_: ClosedWatchServiceException) {
@@ -84,7 +74,7 @@ class SingleInstance private constructor(
             val held = try {
                 channel.tryLock()
             } catch (_: OverlappingFileLockException) {
-                // Held by this same process: as much a running instance as another process.
+                // Held by this same process.
                 null
             } catch (e: IOException) {
                 channel.close()

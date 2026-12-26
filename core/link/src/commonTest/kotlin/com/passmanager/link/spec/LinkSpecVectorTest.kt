@@ -34,8 +34,7 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-// Pins docs/spec/link.md to the Kotlin implementation via the fixtures in fixtures/link/.
-// Runs on every KMP target (JVM, Android host, iOS) using embedded fixture JSON.
+// Pins the implementation to docs/spec/link.md through fixtures/link/.
 class LinkSpecVectorTest {
 
     private val json = Json { ignoreUnknownKeys = false }

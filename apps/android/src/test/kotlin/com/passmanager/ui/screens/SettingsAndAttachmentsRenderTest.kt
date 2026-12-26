@@ -22,7 +22,9 @@ import com.passmanager.items.ItemDetailScreen
 import com.passmanager.items.attachments.AttachmentViewerScreen
 import com.passmanager.settings.CostlyImportSheet
 import com.passmanager.settings.ImportSheet
+import com.passmanager.settings.LockAfterSheet
 import com.passmanager.settings.PassphraseSheet
+import com.passmanager.settings.RemoveUnreadableSheet
 import com.passmanager.settings.SettingsScreen
 import com.passmanager.tools.ScreenRenderer
 import com.passmanager.app.AppModel
@@ -37,11 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The last screens without a picture: what an attachment looks like opened, and the four
- * questions Settings can ask. Each sheet is drawn over the screen that raises it, because that
- * is where it is drawn in the application — inside the activity's own window.
- */
+/** Each sheet is drawn over the screen that raises it, as in the application. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -63,7 +61,7 @@ class SettingsAndAttachmentsRenderTest {
         return model to passport
     }
 
-    /** A made-up document: a card-shaped picture with enough shape to judge fit and colour. */
+    /** A made-up document with enough shape to judge fit and colour. */
     private fun documentPng(): ByteArray {
         val bitmap = Bitmap.createBitmap(1200, 800, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
@@ -135,6 +133,12 @@ class SettingsAndAttachmentsRenderTest {
                 )
             }
         }
+        ScreenRenderer.drawEverywhere("sheet-lock-after") {
+            Box(Modifier.fillMaxSize()) {
+                SettingsScreen(model.settingsModel) {}
+                LockAfterSheet(model.settingsModel.lockChoices, chosen = 5, onCancel = {}, onChoose = {})
+            }
+        }
         ScreenRenderer.drawEverywhere("sheet-export") {
             Box(Modifier.fillMaxSize()) {
                 SettingsScreen(model.settingsModel) {}
@@ -176,6 +180,12 @@ class SettingsAndAttachmentsRenderTest {
                 ImportSheet(0, 0, 0, 0, emptyList(), deletedHere = 1, onCancel = {}, onApply = {})
             }
         }
+        ScreenRenderer.drawEverywhere("sheet-remove-unreadable") {
+            Box(Modifier.fillMaxSize()) {
+                SettingsScreen(model.settingsModel) {}
+                RemoveUnreadableSheet(count = 2, onCancel = {}, onRemove = {})
+            }
+        }
         ScreenRenderer.drawEverywhere("sheet-import-costly") {
             Box(Modifier.fillMaxSize()) {
                 SettingsScreen(model.settingsModel) {}
@@ -199,8 +209,7 @@ class SettingsAndAttachmentsRenderTest {
         ScreenRenderer.drawEverywhere("vault-editor-note") {
             AddEditItemScreen(model.itemsModel, existing = note, onDone = {})
         }
-        // The note the design is built around: the one kind whose attachments are the
-        // content rather than an extra.
+        // The one kind whose attachments are the content rather than an extra.
         model.attachBytes(note, "backup-qr.png", "image/png", documentPng())
         model.attachBytes(note, "2fa-seed.txt", "text/plain", "seed: abcd efgh ijkl".encodeToByteArray())
         ScreenRenderer.drawEverywhere("vault-editor-note-attachments") {

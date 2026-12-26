@@ -67,17 +67,6 @@ import com.passmanager.ui.theme.label
 import com.passmanager.ui.theme.listSubtitle
 import com.passmanager.ui.theme.style
 
-/**
- * The vault: a bar with the menu, the title and how many entries there are, the desktop link
- * and the lock; search; the kinds to filter by; and the entries.
- *
- * The bar and search stay put, so an entry is looked for from anywhere in the list and what
- * was typed stays in sight while its results are read. The kinds scroll away with the list.
- *
- * Rows are flat on the canvas with a hairline between them rather than a card each: forty
- * cards with air between them is forty boxes, forty rows is a list. Each row is a tile, a name
- * and the one line that tells two similar entries apart.
- */
 @Composable
 fun VaultListScreen(
     model: ItemsModel,
@@ -98,13 +87,12 @@ fun VaultListScreen(
     Column(Modifier.fillMaxSize().dimUnderButtons().sidesPadding()) {
         val count = countLine(shown = visible.size, total = model.items.size, narrowed = search.isNarrowed)
         ListBar(count, desktop, onMenu, onDesktop, onLock)
-        // Nothing to search or narrow yet: the empty vault says what to do instead.
         if (model.items.isNotEmpty()) {
             SearchPill(
                 search.query,
                 {
                     search.query = it
-                    // The best match is the first row, wherever the list had been scrolled to.
+                    // The best match is the first row.
                     list.requestScrollToItem(0)
                 },
                 Modifier.padding(horizontal = gutter).padding(bottom = Metrics.Space.XS.dp),
@@ -112,24 +100,18 @@ fun VaultListScreen(
         }
         ScrolledDivider(list)
         LazyColumn(
-            // Above the keyboard, so the last result can be scrolled into sight while typing.
             Modifier.fillMaxSize().imePadding(),
             state = list,
-            // Room under the last row for the raised button and its margins, above whatever the
-            // phone navigates with, so nothing is ever hidden behind it.
             contentPadding = PaddingValues(
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     (Metrics.Size.FAB + 2 * Metrics.Space.M).dp,
             ),
         ) {
-            // First, so that a line that turns up later pushes the entries down in plain sight. The
-            // list holds on to its first row, and would tuck anything put above that out of view.
+            // First: the list holds on to its first row, and would tuck a line put above it later out of view.
             if (model.items.isNotEmpty()) {
                 item(key = "filters") {
                     val chips = rememberLazyListState()
                     LaunchedEffect(filter) { chips.showWhole(CategoryOrder.indexOf(filter) + 1) }
-                    // Edge to edge, padded inside: a chip cut by the screen's edge says the row goes
-                    // on; a chip cut by the gutter looks like a mistake.
                     LazyRow(
                         Modifier.fillMaxWidth().padding(vertical = Metrics.Space.XXS.dp),
                         state = chips,
@@ -222,7 +204,6 @@ fun VaultListScreen(
     }
 }
 
-/** "6 entries", or "2 of 6 entries" while a search or a kind narrows the list, as on the desktop. */
 private fun countLine(shown: Int, total: Int, narrowed: Boolean): String {
     val noun = if (total == 1) "entry" else "entries"
     return when {
@@ -232,7 +213,7 @@ private fun countLine(shown: Int, total: Int, narrowed: Boolean): String {
     }
 }
 
-/** Scrolls only as far as it takes to show all of [index]: a kind chosen while the screen's edge cut it. */
+/** Scrolls only as far as it takes to show all of [index]. */
 private suspend fun LazyListState.showWhole(index: Int) {
     // The chosen chip grows by its tick, which is laid out by the next frame.
     withFrameNanos {}
@@ -242,7 +223,6 @@ private suspend fun LazyListState.showWhole(index: Int) {
     if (chip.offset < 0) animateScrollBy(chip.offset.toFloat()) else if (past > 0) animateScrollBy(past.toFloat())
 }
 
-/** The hairline the list passes beneath, drawn once it has scrolled. */
 @Composable
 private fun ScrolledDivider(list: LazyListState) {
     val scrolled by remember(list) { derivedStateOf { list.canScrollBackward } }
@@ -252,7 +232,6 @@ private fun ScrolledDivider(list: LazyListState) {
     )
 }
 
-/** The bar above the list: the way to everything else, where this is, and the two actions on it. */
 @Composable
 private fun ListBar(
     count: String,
@@ -318,8 +297,7 @@ private fun EntryRow(
             .clip(ButtonShape)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            // Said only beside an open entry. On a phone nothing is ever selected, and "not
-            // selected" read out on every row would be noise.
+            // Only beside an open entry: on a phone "not selected" would be read out on every row.
             .then(if (selectable) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = 68.dp)
             .padding(horizontal = Metrics.Space.XS.dp, vertical = 10.dp),
@@ -353,7 +331,6 @@ private fun EntryRow(
     }
 }
 
-/** The password a row can copy without the entry being opened, for the kinds that have one. */
 private fun ItemPayload.password(): SecretText? = when (this) {
     is ItemPayload.Login -> password
     is ItemPayload.Bank -> password

@@ -6,16 +6,10 @@ import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
-/**
- * Reading a file the owner picked without trusting it about its size.
- *
- * An attachment (R-ATTACH-01) and an import (R-IMPORT-02) both come from a content provider, which
- * may say how large the file is, say nothing, or say something untrue. The declared size is
- * checked first, so a file announced as too large is never opened; whatever is opened is read
- * at most one byte past the limit, so a provider that lied cannot make this read without end.
- */
+// A content provider may lie about a file's size. The declared one is checked first, and whatever is
+// opened is read at most one byte past the limit.
 
-/** A picked file's display name and declared size, when its provider gives them. */
+/** Null where the provider does not say. */
 internal class Described(val name: String?, val size: Long?)
 
 internal fun ContentResolver.describe(uri: Uri): Described =
@@ -35,10 +29,7 @@ internal fun InputStream.readAtMost(limit: Int): ByteArray? {
     return if (copyAtMost(limit) { bytes, count -> out.write(bytes, 0, count) }) out.toByteArray() else null
 }
 
-/**
- * Hands at most [limit] bytes to [write], and says whether that was all of them: one byte past
- * the limit is the sign that it was not, and nothing after it is read.
- */
+/** Hands at most [limit] bytes to [write]; false when there were more. */
 internal inline fun InputStream.copyAtMost(limit: Int, write: (bytes: ByteArray, count: Int) -> Unit): Boolean {
     val buffer = ByteArray(BoundedReadBuffer)
     try {

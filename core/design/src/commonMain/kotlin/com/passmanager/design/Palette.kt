@@ -1,20 +1,7 @@
 package com.passmanager.design
 
-/**
- * Colour tokens for every application, so the desktop and the phone show one vault in one set of colours.
- *
- * Neutral greys carry the structure and one teal carries meaning: what can be pressed, what is
- * selected, what has focus. A second accent would compete with it, so the secondary roles are
- * a tint of the same teal and the category tints are the only other hues on a screen.
- *
- * The protocol module already holds the code both applications are forced to agree on — the wire
- * format is one such contract, and the palette is another: a phone and a desktop showing the same
- * vault must show it in the same colors. Values are plain ARGB [Long] constants so this module stays
- * dependency-free pure JVM; each UI layer wraps them in its own color type (`Color(...)`).
- */
+/** Colour tokens for every app, as opaque ARGB. */
 public object Palette {
-
-    // ── Dark scheme — calm teal on neutral near-black ──
 
     public const val DARK_PRIMARY: Long = 0xFF45C4B0
     public const val DARK_ON_PRIMARY: Long = 0xFF00201B
@@ -55,60 +42,36 @@ public object Palette {
     public const val DARK_SURFACE_CONTAINER_HIGH: Long = 0xFF212225
     public const val DARK_SURFACE_CONTAINER_HIGHEST: Long = 0xFF2A2B2F
 
-    // ── Dark scheme, lifted variant — for non-emissive (LCD) desktop displays ──
-    //
-    // Phone OLED renders near-black as true black, so the tones above separate cleanly there.
-    // Desktop LCD panels crush the same tones into one muddy dark, so the desktop theme picks the
-    // `_LIFTED` token wherever one exists and falls back to the shared token otherwise. Only the
-    // low-luminance surfaces need lifting; accents, text and inverse tones are identical on both.
+    // `_LIFTED`: for desktop LCD panels, which crush near-black tones that an OLED phone keeps apart. The desktop uses these
+    // where they exist.
 
-    /** Lifted from [DARK_BACKGROUND]: the app canvas is the largest crushed area on LCD. */
     public const val DARK_BACKGROUND_LIFTED: Long = 0xFF161719
 
-    /** Lifted from [DARK_SURFACE]: keeps cards readable against the lifted background. */
     public const val DARK_SURFACE_LIFTED: Long = 0xFF1E1F22
 
-    /** Lifted from [DARK_SURFACE_VARIANT]: preserves the surface/variant step after the lift. */
     public const val DARK_SURFACE_VARIANT_LIFTED: Long = 0xFF28292D
 
-    /** Lifted from [DARK_OUTLINE]: hairline borders disappear on LCD at the shared value. */
     public const val DARK_OUTLINE_LIFTED: Long = 0xFF6E727A
 
-    /** Lifted from [DARK_SURFACE_DIM]: tracks [DARK_BACKGROUND_LIFTED], as the shared pair does. */
     public const val DARK_SURFACE_DIM_LIFTED: Long = 0xFF161719
 
-    /** Lifted from [DARK_SURFACE_CONTAINER_LOWEST]: keeps the lowest step above pure black. */
     public const val DARK_SURFACE_CONTAINER_LOWEST_LIFTED: Long = 0xFF111214
 
-    /** Lifted from [DARK_SURFACE_CONTAINER_LOW]: keeps the container ladder evenly spaced. */
     public const val DARK_SURFACE_CONTAINER_LOW_LIFTED: Long = 0xFF1B1C1F
 
-    /** Lifted from [DARK_SURFACE_CONTAINER]: keeps the container ladder evenly spaced. */
     public const val DARK_SURFACE_CONTAINER_LIFTED: Long = 0xFF202125
 
-    /** Lifted from [DARK_SURFACE_CONTAINER_HIGH]: fixes near-black digit boxes on LCD. */
     public const val DARK_SURFACE_CONTAINER_HIGH_LIFTED: Long = 0xFF26272B
 
-    /** Lifted from [DARK_SURFACE_CONTAINER_HIGHEST]: keeps the top step above the `HIGH` lift. */
     public const val DARK_SURFACE_CONTAINER_HIGHEST_LIFTED: Long = 0xFF2E3034
 
-    // ── Semantic category tints, one pair per kind ──
-    //
-    // A kind's colour is the first thing read on a row, so it is a fixed token rather than a
-    // role from the scheme: a palette that re-tinted it would make two kinds look alike.
-    //
-    // Two values per kind, not one. The 1.x line used a single colour in both themes, and on
-    // the dark canvas the darker of them fall below the 3:1 contrast a glyph needs against its
-    // own tile — violet measures 2.3:1 and the card brown 2.9:1. The light values are 1.x's
-    // own; the dark ones are the same hues lifted until each clears 3:1, which is also what the
-    // iOS application already draws.
+    // One tint per kind and theme, fixed rather than taken from the scheme. Each must clear 3:1 on its own tile, and no two
+    // kinds may look alike; DesignTest checks both.
 
     public const val LIGHT_CATEGORY_LOGIN_TINT: Long = 0xFF0D9488
     public const val LIGHT_CATEGORY_CARD_TINT: Long = 0xFFB45309
     public const val LIGHT_CATEGORY_NOTE_TINT: Long = 0xFF7C3AED
     public const val LIGHT_CATEGORY_IDENTITY_TINT: Long = 0xFF0284C7
-    // A deeper green than 1.x's emerald, which sat 41 points from the login teal and read as
-    // the same colour on a light row. The test that measures it is what found this.
     public const val LIGHT_CATEGORY_BANK_TINT: Long = 0xFF15803D
 
     public const val DARK_CATEGORY_LOGIN_TINT: Long = 0xFF5EEAD4
@@ -118,8 +81,6 @@ public object Palette {
     public const val DARK_CATEGORY_BANK_TINT: Long = 0xFF86EFAC
 
     public const val STRENGTH_FAIR: Long = 0xFFFF8F00
-
-    // ── Light scheme — deep teal on neutral off-white ──
 
     public const val LIGHT_PRIMARY: Long = 0xFF0D6B64
     public const val LIGHT_ON_PRIMARY: Long = 0xFFFFFFFF
@@ -160,15 +121,8 @@ public object Palette {
     public const val LIGHT_SURFACE_CONTAINER_HIGH: Long = 0xFFE6E7EA
     public const val LIGHT_SURFACE_CONTAINER_HIGHEST: Long = 0xFFDFE0E4
 
-    // ── Light scheme, lifted variant — for non-emissive (LCD) desktop displays ──
-    //
-    // Same intent as the dark lifts, mirrored: on LCD the off-white canvas reads as grey, so the
-    // desktop theme brightens (and slightly cools) it. Only the canvas tones move; paper-white
-    // surfaces and the container ladder are identical on both platforms.
-
-    /** Lifted from [LIGHT_BACKGROUND]: a brighter, cooler white so the canvas is not grey on LCD. */
+    // The off-white canvas reads as grey on LCD, so the desktop brightens it.
     public const val LIGHT_BACKGROUND_LIFTED: Long = 0xFFF9F9FA
 
-    /** Lifted from [LIGHT_SURFACE_BRIGHT]: tracks [LIGHT_BACKGROUND_LIFTED], as the shared pair does. */
     public const val LIGHT_SURFACE_BRIGHT_LIFTED: Long = 0xFFF9F9FA
 }

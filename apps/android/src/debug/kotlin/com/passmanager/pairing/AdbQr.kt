@@ -14,26 +14,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A desktop's QR text, handed over the USB cable instead of through the camera: debug (.dev)
- * builds only, so a test run pairs without a phone held up to the screen. The text goes where the
- * camera's does (the scan screen's onText), so only the camera is skipped; parsing, the handshake,
- * the code and the check numbers all run as they do for a scan. The text travels as base64url so
- * no shell between the host and the phone can strip its quotes:
+ * Debug builds only: a desktop's QR text over adb instead of through the camera. Everything after the
+ * camera runs as for a scan. In base64url, so that no shell strips its quotes:
  *
  *   adb shell am broadcast -n com.passmanager.dev/com.passmanager.pairing.AdbQrReceiver --es qr64 <base64url>
  *
- * The receiver demands android.permission.DUMP: the adb shell holds it, and of installed apps only
- * privileged system ones or one granted it over adb; each can already do far more to the device
- * than pair a .dev build.
- * Release and bench builds have their own AdbQr, which takes nothing, and no receiver at all
- * (tools/ci/assert-release-has-no-test-code.sh).
+ * Release and bench builds have an AdbQr that takes nothing, and no receiver.
  */
 internal object AdbQr {
     private class Offer(val text: String, val taken: CompletableDeferred<Boolean>)
 
     private val inbox = MutableSharedFlow<Offer>(extraBufferCapacity = 1)
 
-    /** Run by the scan screen while it is open: hands each text to [onText] and reports its answer. */
+    /** Run by the scan screen while it is open. */
     suspend fun serve(onText: (String) -> Boolean) {
         inbox.collect { it.taken.complete(onText(it.text)) }
     }
@@ -46,11 +39,7 @@ internal object AdbQr {
     }
 }
 
-/**
- * Result code [Taken]: the scan screen took the text and pairing goes on; [Refused]: it refused
- * it (damaged or expired, said on screen; or the app may not reach the local network yet);
- * [NotTaken]: no text, or no scan screen open to answer within [AnswerTimeoutMs].
- */
+/** Answers [Taken] or [Refused] by the scan screen, or [NotTaken]: no text, or no scan screen that answered. */
 internal class AdbQrReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = intent.getStringExtra(TextExtra)?.let(::decodeOrNull)

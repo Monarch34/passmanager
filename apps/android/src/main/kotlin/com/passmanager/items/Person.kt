@@ -26,17 +26,7 @@ import com.passmanager.ui.theme.PillShape
 import com.passmanager.ui.theme.label
 import com.passmanager.ui.theme.tint
 
-/**
- * A person, as a contact list draws one: a circle in the identity's colour with their initials,
- * or the person glyph while there is no name to take them from.
- *
- * The initials follow the name as it is typed, so the form shows who the entry is about before
- * it is saved. The circle is named "Identity" for a screen reader, which is the one thing it
- * says that the text beside it does not.
- *
- * The letters are sized from the circle, not from the reader's text size: they are part of a
- * drawing, and at a large text size letters that grew would no longer fit inside it.
- */
+/** The letters are sized from the circle and not from the text size, which would outgrow it. */
 @Composable
 internal fun PersonAvatar(initials: String, size: Int, modifier: Modifier = Modifier) {
     val tint = ItemCategory.IDENTITY.tint()
@@ -63,20 +53,15 @@ internal fun PersonAvatar(initials: String, size: Int, modifier: Modifier = Modi
     }
 }
 
-/** Two letters at most: the first name's and the last name's, or the title's alone. */
+/** Two letters at most: the person's, or the title's one when there is no name. */
 internal fun initialsOf(first: String, last: String, title: String): String {
     val named = initialOf(first) + initialOf(last)
     return named.ifEmpty { initialOf(title) }
 }
 
-/** The person's name as it is said: first, then last, either alone, or nothing. */
 internal fun fullNameOf(first: String, last: String): String = "${first.trim()} ${last.trim()}".trim()
 
-/**
- * The name the entry goes by in the list, under the person's own name, when the two differ:
- * "Personal" under "Ada Lovelace". Drawn as a tag rather than a line of text, because it is a
- * label the owner gave the entry and not something about the person.
- */
+/** The entry's own name, for under the person's when the two differ. */
 @Composable
 internal fun EntryNameTag(name: String) {
     Row(
@@ -102,6 +87,4 @@ internal fun EntryNameTag(name: String) {
     }
 }
 
-// The initials sit in the circle at about the weight of a headline: large enough to be the
-// thing seen first, small enough that two wide capitals never touch the edge.
 private const val InitialsScale = 0.38f

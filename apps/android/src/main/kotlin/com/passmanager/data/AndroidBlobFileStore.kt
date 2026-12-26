@@ -7,16 +7,8 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 
 /**
- * Attachments, one file each, in a directory of their own.
- *
- * Separate from the vault file so that a directory listing is exactly what it appears to be —
- * a count of attachments and nothing else. The names are the random identifiers, and every
- * other fact about an attachment is inside its seal.
- *
- * The same write protocol as the vault: whole file to a temporary name, forced to the
- * device, renamed, and the directory forced after it. An attachment is a scan of something
- * the user may no longer have, so a half-written one is worth avoiding as much as a
- * half-written vault.
+ * Attachments, one file each, named by a random identifier; everything else about one is inside its seal.
+ * Written as the vault is: temporary name, sync, rename, directory sync.
  */
 class AndroidBlobFileStore(context: Context) : BlobFileStore {
 
@@ -28,13 +20,7 @@ class AndroidBlobFileStore(context: Context) : BlobFileStore {
 
     override fun read(id: String): ByteArray = file(id).readBytes()
 
-    /**
-     * Reads at most [maxBytes], and genuinely stops there.
-     *
-     * `readBytes().copyOf(n)` would satisfy the signature and defeat the purpose: the point
-     * of a prefix read is that listing an item's attachments does not pull five megabytes
-     * off the disk per row.
-     */
+    /** Takes no more off the disk than that: a list of attachments is drawn from their prefixes. */
     override fun readPrefix(id: String, maxBytes: Int): ByteArray {
         RandomAccessFile(file(id), "r").use { handle ->
             val length = minOf(maxBytes.toLong(), handle.length()).toInt()
@@ -63,13 +49,7 @@ class AndroidBlobFileStore(context: Context) : BlobFileStore {
         directory.listFiles { _, name -> name.endsWith(Writing) }?.forEach { it.delete() }
     }
 
-    /**
-     * Rejects anything that is not a bare identifier.
-     *
-     * The name comes from inside a file this application wrote, but a container is a thing
-     * an attacker can hand over: without this, a crafted identifier of `../databases/x`
-     * would make a read or a delete escape this directory entirely.
-     */
+    /** The identifier may come from a crafted container: `../x` must not leave this directory. */
     private fun file(id: String): File {
         require(isIdentifier(id)) { "an attachment identifier is lower-case hexadecimal" }
         return File(directory, id)

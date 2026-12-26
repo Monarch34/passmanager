@@ -55,11 +55,6 @@ class AttachmentTest {
         )
     }
 
-    /**
-     * The name, the type and the size are all inside the seal. The only thing readable
-     * beside the file is its identifier, which is random — so a directory listing discloses
-     * how many attachments exist and nothing about what they are.
-     */
     @Test
     fun `nothing about an attachment is readable from the file`() {
         val (_, blobs, session) = open()
@@ -77,10 +72,6 @@ class AttachmentTest {
         assertEquals("PMB2", asText.substring(0, 4))
     }
 
-    /**
-     * Listing an item's attachments must not read them. A five-megabyte scan costs a few
-     * kilobytes to describe, or opening an item with several would stall.
-     */
     @Test
     fun `listing reads headers and not contents`() {
         val (_, blobs, session) = open()
@@ -100,10 +91,6 @@ class AttachmentTest {
         )
     }
 
-    /**
-     * The pointer runs from attachment to item, so an edit to the item cannot orphan it.
-     * This is the property the whole direction was chosen for.
-     */
     @Test
     fun `R-ATTACH-09 listing one item's attachments does not read the other items' ones`() {
         val (vault, blobs, first) = open()
@@ -170,10 +157,6 @@ class AttachmentTest {
         assertEquals(1, blobs.files.size, "a file was left behind")
     }
 
-    /**
-     * A crash between rewriting the vault and unlinking the files leaves inert leftovers.
-     * They are swept on the next unlock, never during one.
-     */
     @Test
     fun `orphans left by an interrupted delete are swept`() {
         val (_, blobs, session) = open()
@@ -184,9 +167,7 @@ class AttachmentTest {
         }
         Secret.ofUtf8("live").use { session.attach(kept.id, "k.txt", "text/plain", it, 2) }
 
-        // A crash between the two halves of a delete: the vault was rewritten without the
-        // item, and the unlink never happened. Restoring the file after the delete is what
-        // that leaves behind.
+        // As if the app died before the file was unlinked.
         val leftBehind = blobs.files[orphan.id]!!.copyOf()
         session.delete(gone.id, now = 1_700_000_010_000)
         blobs.files[orphan.id] = leftBehind
@@ -196,6 +177,69 @@ class AttachmentTest {
 
         assertEquals(1, blobs.files.size, "the sweep took the wrong number of files")
         assertEquals(1, session.attachments(kept.id).size, "a live attachment was swept")
+    }
+
+    @Test
+    fun `R-ATTACH-12 an attachment whose details do not open is counted and can be removed`() {
+        val (vault, blobs, first) = open()
+        val item = first.newItem("Passport")
+        val (damaged, whole) = List(2) {
+            Secret.ofUtf8("scan").use { first.attach(item.id, "scan.pdf", "application/pdf", it, createdAt = 1).id }
+        }
+        assertEquals(0, first.unreadableAttachments())
+        first.lock()
+        blobs.files.getValue(damaged).let { it[PmBlob.PrefixSize + 20] = (it[PmBlob.PrefixSize + 20].toInt() xor 1).toByte() }
+        val session = Secret.ofUtf8(TestPassphrase).use { assertIs<UnlockResult.Unlocked>(Vault.unlock(vault, blobs, it)).session }
+
+        assertEquals(1, session.unreadableAttachments())
+        session.removeUnreadableAttachments()
+
+        assertEquals(0, session.unreadableAttachments())
+        assertEquals(listOf(whole), blobs.list())
+    }
+
+    @Test
+    fun `R-ATTACH-12 an attachment with the longest details there can be is not taken for a damaged one`() {
+        val (vault, blobs, first) = open()
+        val item = first.newItem("Passport")
+        fun attach(name: String) = Secret.ofUtf8("scan").use { first.attach(item.id, name, "", it, createdAt = 1) }
+        // The most letters a name may have here; one more is refused.
+        val longest = (PmBlob.MaxHeaderSize downTo 0).first { runCatching { attach("a".repeat(it)) }.isSuccess }
+        assertTrue(longest > PmBlob.MaxHeaderSize / 2)
+        first.lock()
+        val session = Secret.ofUtf8(TestPassphrase).use { assertIs<UnlockResult.Unlocked>(Vault.unlock(vault, blobs, it)).session }
+
+        assertEquals(0, session.unreadableAttachments())
+        assertEquals(longest, session.attachments(item.id).single().filename.length)
+    }
+
+    @Test
+    fun `R-ATTACH-12 one damaged while the vault is open is counted too`() {
+        val (_, blobs, session) = open()
+        val item = session.newItem("Passport")
+        val id = Secret.ofUtf8("scan").use { session.attach(item.id, "scan.pdf", "application/pdf", it, createdAt = 1).id }
+        assertEquals(1, session.attachments(item.id).size)
+        blobs.files[id] = byteArrayOf(1)
+
+        assertEquals(1, session.unreadableAttachments())
+        session.removeUnreadableAttachments()
+
+        assertEquals(emptyList(), blobs.list())
+    }
+
+    @Test
+    fun `R-ATTACH-12 an attachment the disk did not give is not one to remove`() {
+        val (vault, blobs, first) = open()
+        val item = first.newItem("Passport")
+        val id = Secret.ofUtf8("scan").use { first.attach(item.id, "scan.pdf", "application/pdf", it, createdAt = 1).id }
+        first.lock()
+        val session = Secret.ofUtf8(TestPassphrase).use { assertIs<UnlockResult.Unlocked>(Vault.unlock(vault, blobs, it)).session }
+        blobs.unreadable = id
+
+        assertEquals(0, session.unreadableAttachments())
+        session.removeUnreadableAttachments()
+
+        assertEquals(listOf(id), blobs.list())
     }
 
     @Test
@@ -233,7 +277,6 @@ class AttachmentTest {
         }
     }
 
-    /** Editing a byte of an attachment must make it unreadable, not subtly different. */
     @Test
     fun `an altered attachment does not open`() {
         val (_, blobs, session) = open()
@@ -248,7 +291,6 @@ class AttachmentTest {
         assertNull(session.openAttachment(stored.id))
     }
 
-    /** A different vault cannot read another's attachments, even given the file. */
     @Test
     fun `another vault cannot open the attachment`() {
         val (_, blobs, session) = open()
@@ -295,9 +337,6 @@ class DestroyTest {
 
     @Test
     fun `deleting a vault deletes its attachments too`() {
-        // Android used to delete only the vault file, so every scan the owner had attached
-        // stayed on the device — sealed, unopenable, and permanent, because nothing would
-        // ever point at it again to sweep it up.
         val store = InMemoryVaultStore()
         val blobs = InMemoryBlobs()
         val session = Secret.ofUtf8(TestPassphrase).use { Vault.create(store, blobs, it, cheap) }

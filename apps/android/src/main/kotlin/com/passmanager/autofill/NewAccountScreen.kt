@@ -32,7 +32,6 @@ import com.passmanager.ui.components.SectionFootnote
 import com.passmanager.ui.components.inertWhileAndJustAfter
 import com.passmanager.ui.components.rememberArmed
 
-/** The login a page is about to get, or has been sent already. [onBack] leads to the saved ones. */
 @Composable
 internal fun NewAccountScreen(model: NewAccountModel, draft: NewAccount, onBack: () -> Unit) {
     var generating by remember { mutableStateOf(false) }
@@ -64,13 +63,12 @@ internal fun NewAccountScreen(model: NewAccountModel, draft: NewAccount, onBack:
             onBack = onBack,
             modifier = Modifier.inertWhileAndJustAfter(covered),
             bottom = {
-                // The button can come up where one of the list was, under the second tap of a double
-                // tap on that one. Such a tap is ignored rather than the button dimmed, which would
-                // look dead at every opening.
+                // The second tap of a double tap on the list can land on the button. It is ignored and the button not
+                // dimmed, which would look dead at every opening.
                 val armed = rememberArmed(draft)
                 Column(verticalArrangement = Arrangement.spacedBy(Metrics.Space.S.dp)) {
-                    // Beside the button, since the keyboard may have scrolled the top of the form
-                    // away; it is the sentence that gives way when the two do not fit.
+                    // Beside the button, since the keyboard may have scrolled the top of the form away. It gives way when
+                    // the two do not fit.
                     FailureLine(
                         model.failureMessage,
                         onDismiss = model::dismissFailure,
@@ -157,5 +155,4 @@ internal fun NewAccountScreen(model: NewAccountModel, draft: NewAccount, onBack:
     }
 }
 
-/** On the button that was pressed, until the vault is written. */
 internal const val SavingNow = "Saving…"

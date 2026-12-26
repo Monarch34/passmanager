@@ -8,44 +8,41 @@ import java.awt.Toolkit
 import java.awt.datatransfer.Clipboard
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.SystemFlavorMap
+import java.awt.datatransfer.Transferable
 
-/**
- * Copies a value to the system clipboard and takes it back after a while.
- *
- * The clipboard is shared with every other application on the machine and, on most desktops,
- * with a clipboard-history manager. Nothing here can stop a manager that already recorded the
- * value; what this does is bound the window. A secret is cleared after [clearAfterSeconds]
- * seconds — and only if the clipboard still holds it, because overwriting something the user
- * copied in the meantime would be a second surprise on top of the first.
- */
+/** Clears a secret after [clearAfterSeconds], and only if the clipboard still holds it. A clipboard manager that ignores [SecretText]'s mark may keep it anyway. */
 class SecureClipboard(
     private val scope: CoroutineScope,
     private val system: () -> Clipboard = { Toolkit.getDefaultToolkit().systemClipboard },
+    private val now: () -> Long = ::steadyMillis,
     private val clearAfterSeconds: () -> Int,
 ) {
     private var clearJob: Job? = null
     private var ours: String? = null
 
-    /** How long a secret copied now would stay; 0 = until something else is copied. */
+    /** 0 = until something else is copied. */
     val keepsSeconds: Int get() = clearAfterSeconds()
 
     fun copy(text: String, sensitive: Boolean) {
         clearJob?.cancel()
         clearJob = null
         ours = null
-        runCatching { system().setContents(StringSelection(text), null) }
+        runCatching { system().setContents(if (sensitive) SecretText(text) else StringSelection(text), null) }
         if (!sensitive) return
 
         val seconds = clearAfterSeconds()
         if (seconds <= 0) return
         ours = text
+        val until = now() + seconds * 1_000L
         clearJob = scope.launch {
-            delay(seconds * 1_000L)
+            // In short steps: a delay does not count the time the computer sleeps.
+            while (now() < until) delay(minOf(until - now(), 1_000L))
             clearIfStillOurs()
         }
     }
 
-    /** Called on lock and on exit: whatever this application put there should not outlive it. */
+    /** Call on lock and on exit. */
     fun clearIfStillOurs() {
         clearJob?.cancel()
         clearJob = null
@@ -55,6 +52,28 @@ class SecureClipboard(
             val clipboard = system()
             val current = clipboard.getData(DataFlavor.stringFlavor) as? String
             if (current == expected) clipboard.setContents(StringSelection(""), null)
+        }
+    }
+}
+
+/** Text with a mark beside it that asks clipboard histories not to keep it. */
+private class SecretText(text: String) : Transferable {
+    private val plain = StringSelection(text)
+
+    override fun getTransferDataFlavors(): Array<DataFlavor> = plain.transferDataFlavors + Mark
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor == Mark || plain.isDataFlavorSupported(flavor)
+
+    override fun getTransferData(flavor: DataFlavor): Any =
+        if (flavor == Mark) "secret".encodeToByteArray() else plain.getTransferData(flavor)
+
+    private companion object {
+        val Mark = DataFlavor("application/x-passmanager-secret;class=\"[B\"").also { mark ->
+            val names = SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap
+            // Windows: neither in the history nor on the owner's other devices, whatever the content.
+            names.addUnencodedNativeForFlavor(mark, "ExcludeClipboardContentFromMonitorProcessing")
+            // KDE's, which other clipboard managers on Linux follow. Its content has to be "secret".
+            names.addUnencodedNativeForFlavor(mark, "x-kde-passwordManagerHint")
         }
     }
 }

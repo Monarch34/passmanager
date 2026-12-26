@@ -2,7 +2,7 @@ package com.passmanager.testing
 
 import kotlin.random.Random
 
-/** Deterministic byte mutator for parser fuzzing. */
+/** Deterministic: the same seed gives the same damage. */
 public class Mutator(
     seed: Long,
     private val maxSize: Int = 65_536,
@@ -22,7 +22,6 @@ public class Mutator(
         return current
     }
 
-    /** Mutates only bytes at or after [preservePrefix], leaving the prefix untouched. */
     public fun mutateAfter(
         seedInput: ByteArray,
         preservePrefix: Int,
@@ -40,11 +39,7 @@ public class Mutator(
         return out
     }
 
-    /**
-     * Swaps one JSON value for something no well-behaved writer produces: a wrong type, a number
-     * out of range, a huge string, deep nesting. Byte flips alone mostly break the syntax and
-     * never reach what a decoder checks after parsing.
-     */
+    /** Swaps one JSON value for one no sane writer produces. Byte flips mostly break the syntax and never reach the decoder's checks. */
     public fun mutateJson(json: ByteArray): ByteArray {
         val text = json.decodeToString()
         val colons = text.indices.filter { text[it] == ':' }
@@ -55,10 +50,7 @@ public class Mutator(
         return (text.substring(0, start) + value + text.substring(end)).encodeToByteArray()
     }
 
-    /**
-     * Damages a big-endian u32 length followed by JSON, the shape of a vault body. Half the time
-     * the length is made to fit again, so the damage reaches the decoder rather than the bounds check.
-     */
+    /** For a big-endian u32 length, then JSON. Half the time the length fits again, so the damage gets past the bounds check. */
     public fun mutateLengthPrefixedJson(plain: ByteArray): ByteArray {
         val json = plain.copyOfRange(4, plain.size)
         val changed = if (random.nextBoolean()) mutateJson(json) else mutate(json, maxLengthBoundary = json.size)

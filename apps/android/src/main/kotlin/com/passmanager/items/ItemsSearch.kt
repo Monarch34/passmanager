@@ -11,19 +11,15 @@ import com.passmanager.domain.text.foldForSearch
 import com.passmanager.session.VaultAccess
 import kotlinx.coroutines.Job
 
-/** What narrows the list, by what is typed and by kind, and what is left of [items] then. */
 class ItemsSearch(private val access: VaultAccess, private val items: () -> List<VaultItem>) {
 
     private var typed by mutableStateOf("")
     private var searching: Job? = null
 
-    /** What [answered] finds, the best first. Null while nothing is looked for. */
+    /** The best first; null while nothing is looked for. */
     private var found by mutableStateOf<List<ItemId>?>(null)
 
-    /**
-     * The search the list shows the end of: [query], or what was typed before it until the search
-     * for [query] has ended too. Whatever is said of an empty list is about this one.
-     */
+    /** The search the list shows the result of: behind [query] until the search for that has ended. */
     var answered by mutableStateOf("")
         private set
 
@@ -34,20 +30,17 @@ class ItemsSearch(private val access: VaultAccess, private val items: () -> List
             again()
         }
 
-    /** The one kind the list shows, or null for all. Held here so that it outlives a visit to an entry. */
+    /** Null for all kinds. Held here so that it outlives a visit to an entry. */
     var kind by mutableStateOf<ItemCategory?>(null)
 
-    /** Whether the list shows less than the whole vault. */
     val isNarrowed: Boolean by derivedStateOf { kind != null || query.isNotBlank() }
 
-    /** What the list shows: the entries narrowed by [query] and [kind]. */
     val visible: List<VaultItem> by derivedStateOf {
         val named = found
         val matching = if (named == null) items() else items().associateBy { it.id }.let { named.mapNotNull(it::get) }
         matching.filter { kind == null || it.category == kind }
     }
 
-    /** Whether a search has ended with nothing, so that what was looked for is offered as a new entry. */
     val offersToAdd: Boolean by derivedStateOf { answered.isNotBlank() && visible.isEmpty() }
 
     fun showAll() {
@@ -56,9 +49,8 @@ class ItemsSearch(private val access: VaultAccess, private val items: () -> List
     }
 
     /**
-     * Looks for [query], also when the entries have changed under it. On the worker: the vault answers
-     * nothing while a save has it, and the screen must not wait for that (R-FLOW-06). The last
-     * search asked for wins.
+     * Called also when the entries change. On the worker: the vault answers nothing while a save has it, and the
+     * screen must not wait for that (R-FLOW-06).
      */
     internal fun again() {
         searching?.cancel()

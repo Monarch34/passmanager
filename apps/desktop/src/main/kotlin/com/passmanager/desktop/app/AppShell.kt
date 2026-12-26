@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import com.passmanager.desktop.settings.AboutApp
 import com.passmanager.desktop.settings.AppSettings
 import com.passmanager.desktop.settings.SettingsPane
 import com.passmanager.desktop.ui.components.IconAction
+import com.passmanager.desktop.ui.components.LocalSecretCopy
 import com.passmanager.desktop.ui.components.PaneMargin
 import com.passmanager.desktop.ui.components.RowMargin
 import com.passmanager.desktop.ui.components.SegmentedControl
@@ -40,22 +42,14 @@ import com.passmanager.desktop.ui.components.SheetHost
 import com.passmanager.desktop.ui.components.StatusBanner
 import kotlinx.coroutines.delay
 
-/** The two things the window can be. The agent is the product; the safe is a switch. */
 enum class AppMode { Agent, Safe }
 
-/** Window-level navigation: which mode, and whether settings are open. */
 class ShellState(mode: AppMode = AppMode.Agent) {
     var mode by mutableStateOf(mode)
     var settingsOpen by mutableStateOf(false)
 }
 
-/**
- * The window: a top bar, then the agent or the local safe, or the settings over either.
- *
- * The agent is the default and the only mode until the local safe is switched on in
- * settings; the switch is the one place the two meet. Neither mode's code imports the
- * other's — `link/` and `safe/` are kept apart by the build — and this file is the seam.
- */
+/** Where `link/` and `safe/` meet; they never import each other. */
 @Composable
 fun AppShell(
     link: LinkSessionModel,
@@ -69,7 +63,6 @@ fun AppShell(
     if (!safeAvailable && state.mode == AppMode.Safe) state.mode = AppMode.Agent
     LaunchedEffect(safeAvailable) { if (!safeAvailable) safe.lock() }
 
-    // A notice from the safe is worth a few seconds and no more.
     val said = safe.outcome
     LaunchedEffect(said.notice) {
         if (said.notice != null) {
@@ -78,37 +71,38 @@ fun AppShell(
         }
     }
 
-    SheetHost { asking ->
-        Column(Modifier.fillMaxSize()) {
-            TopBar(state, safeAvailable, link.standing(), onLock = onLock.takeIf { link.holding || safe.holding })
-            // Over the safe while it is open, and over the settings that act on it. A locked safe
-            // says it on its own screen, and a question that is open says it itself.
-            val heard = !asking && (state.settingsOpen || (state.mode == AppMode.Safe && safe.isOpen))
-            StatusBanner(
-                said.failure.takeIf { heard },
-                isError = true,
-                Modifier.padding(horizontal = PaneMargin, vertical = Metrics.Space.S.dp).fillMaxWidth(),
-                onDismiss = said::clear,
-            )
-            Box(Modifier.fillMaxSize()) {
-                when {
-                    state.settingsOpen ->
-                        SettingsPane(settings, about, onBack = { state.settingsOpen = false }) { SafeSettingsSection(safe) }
-                    state.mode == AppMode.Safe -> SafeShell(safe)
-                    else -> LinkShell(link)
-                }
-                // Over the page: it goes by itself, and the page would move twice for it.
+    // Around the sheets too: a passphrase is typed in one.
+    CompositionLocalProvider(LocalSecretCopy provides remember(safe) { safe::copySecret }) {
+        SheetHost { asking ->
+            Column(Modifier.fillMaxSize()) {
+                TopBar(state, safeAvailable, link.standing(), onLock = onLock.takeIf { link.holding || safe.holding })
+                // Not while a sheet asks, nor over the locked safe: both say it themselves.
+                val heard = !asking && (state.settingsOpen || (state.mode == AppMode.Safe && safe.isOpen))
                 StatusBanner(
-                    said.notice.takeIf { heard },
-                    isError = false,
-                    Modifier.align(Alignment.BottomCenter).padding(PaneMargin).widthIn(max = Metrics.Layout.FORM.dp),
+                    said.failure.takeIf { heard },
+                    isError = true,
+                    Modifier.padding(horizontal = PaneMargin, vertical = Metrics.Space.S.dp).fillMaxWidth(),
+                    onDismiss = said::clear,
                 )
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        state.settingsOpen ->
+                            SettingsPane(settings, about, onBack = { state.settingsOpen = false }) { SafeSettingsSection(safe) }
+                        state.mode == AppMode.Safe -> SafeShell(safe)
+                        else -> LinkShell(link)
+                    }
+                    // Over the page, so that the page does not move when it comes and goes.
+                    StatusBanner(
+                        said.notice.takeIf { heard },
+                        isError = false,
+                        Modifier.align(Alignment.BottomCenter).padding(PaneMargin).widthIn(max = Metrics.Layout.FORM.dp),
+                    )
+                }
             }
         }
     }
 }
 
-/** What the window is connected to: the [phone], and the [check] number that goes with it. */
 internal class Standing(val phone: String, val check: String? = null)
 
 private fun LinkSessionModel.standing(): Standing? = when (screen) {
@@ -118,12 +112,7 @@ private fun LinkSessionModel.standing(): Standing? = when (screen) {
     else -> null
 }
 
-/**
- * The row under the system's title bar: what the window is connected to, and what acts on all of it.
- * It is as low as its controls let it be, for it is the second row, and the first has said the name.
- *
- * [onLock] is null while nothing is held. A lock with nothing behind it only stopped the pairing.
- */
+/** [onLock] is null while nothing is held. */
 @Composable
 internal fun TopBar(state: ShellState, safeAvailable: Boolean, standing: Standing?, onLock: (() -> Unit)?) {
     Column {
@@ -135,7 +124,7 @@ internal fun TopBar(state: ShellState, safeAvailable: Boolean, standing: Standin
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Metrics.Space.XS.dp),
         ) {
-            // One over the other at every width: side by side they fit no narrow window.
+            // Stacked, because side by side they do not fit a narrow window.
             Column(Modifier.weight(1f)) {
                 if (standing != null && state.mode == AppMode.Agent) {
                     val style = MaterialTheme.typography.labelMedium

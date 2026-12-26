@@ -20,7 +20,6 @@ import com.passmanager.ui.components.SheetCancel
 import com.passmanager.ui.components.TileRowInset
 import com.passmanager.ui.theme.listSubtitle
 
-/** A card or a bank where entries are linked: its tile, its name and its line in the list. */
 @Composable
 internal fun LinkedRow(
     item: VaultItem,
@@ -44,7 +43,6 @@ internal fun LinkedRow(
     }
 }
 
-/** The way to one more link, where the ones there are end. */
 @Composable
 internal fun AddRow(text: String, onClick: () -> Unit) {
     PanelRow(onClick = onClick) {
@@ -53,10 +51,7 @@ internal fun AddRow(text: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * The [choices] there are to link, one touch each. A card that is with a bank already says which,
- * because picking it takes it from there; [bank] is the one being given to. [onNew] is there where a new card can be made instead.
- */
+/** [bank] is the one being given to: a choice that another bank has says so, since picking it takes it away. */
 @Composable
 internal fun LinkSheet(
     title: String,
@@ -84,10 +79,7 @@ internal fun LinkSheet(
     actions = { SheetCancel(onCancel) },
 )
 
-/**
- * The banks that list [card]. The link is on the bank alone, so that making or breaking it cannot
- * leave two halves that disagree; read from the card's side, it is worked out.
- */
+/** The link is kept on the bank alone, so that no two halves of it can disagree. */
 internal fun List<VaultItem>.banksOf(card: ItemId, but: ItemId? = null): List<VaultItem> =
     filter { it.id != but && (it.payload as? ItemPayload.Bank)?.cardIds?.contains(card) == true }
 
@@ -96,9 +88,8 @@ internal fun List<VaultItem>.cardsFor(bank: ItemId, linked: List<ItemId>): List<
     filter { it.payload is ItemPayload.Card && it.id !in linked }.sortedBy { banksOf(it.id, but = bank).isNotEmpty() }
 
 /**
- * The banks among these that change when [bank] is given [cards], as they are to be saved: a card
- * has one issuer, so it leaves every other. None when [bank] is not here any more, which leaves a
- * card written for it saved and unlinked.
+ * The banks that change when [bank] is given [cards], as they are to be saved: a card has one issuer, so it
+ * leaves every other. Empty when [bank] is gone; a card written for it is then saved unlinked.
  */
 internal fun List<VaultItem>.givenTo(bank: String, cards: Set<ItemId>): List<VaultItem> {
     if (none { it.id.value == bank && it.payload is ItemPayload.Bank }) return emptyList()

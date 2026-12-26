@@ -38,10 +38,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.rememberPopupPositionProviderAtPosition
 import com.passmanager.design.Metrics
 
-/**
- * Cut, copy and paste under a right click, in the application's own colours and letters: the
- * library's menu is a white box in the dark theme too.
- */
+/** Replaces the library's text menu, which is a white box in the dark theme too. */
 @OptIn(ExperimentalComposeUiApi::class)
 internal object TextMenu : ContextMenuRepresentation {
 
@@ -49,7 +46,7 @@ internal object TextMenu : ContextMenuRepresentation {
     override fun Representation(state: ContextMenuState, items: () -> List<ContextMenuItem>) {
         val open = state.status as? ContextMenuState.Status.Open ?: return
         val close = { state.status = ContextMenuState.Status.Closed }
-        // The menu's own, once it is drawn. After a click nothing but a field takes the keyboard until it is used.
+        // Set once the menu is drawn. Only in keyboard mode can its items take the focus, and a click leaves that mode.
         var move by remember { mutableStateOf<(FocusDirection) -> Unit>({}) }
         Popup(
             popupPositionProvider = rememberPopupPositionProviderAtPosition(open.rect.center),

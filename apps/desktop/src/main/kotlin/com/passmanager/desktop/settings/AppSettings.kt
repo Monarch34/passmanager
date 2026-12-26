@@ -6,11 +6,7 @@ import androidx.compose.runtime.setValue
 import com.passmanager.desktop.data.DesktopPreferences
 import com.passmanager.desktop.ui.theme.ThemeChoice
 
-/**
- * The preferences as Compose state: read once at start, written through on every change, so a
- * switch in the settings pane is felt by the window that owns the idle timer in the same
- * frame, and survives the next launch.
- */
+/** The preferences as Compose state: read at start, written through on every change. */
 class AppSettings(private val prefs: DesktopPreferences) {
 
     private var themeState by mutableStateOf(prefs.theme)

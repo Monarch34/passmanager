@@ -25,26 +25,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.swing.Swing
 
-/**
- * The local safe, put together: one holder for the open vault, and one state holder for each
- * feature that uses it. It is what the phone's `AppModel` is to the phone (ADR-0005 M8), so no
- * screen receives it; [SafeShell] hands each its own part.
- *
- * What a vault holds and what changing it means is `core:vault`'s. What is decided here is only
- * whether the safe is open.
- */
+/** Puts the local safe together and decides only whether it is open. No screen receives it; [SafeShell] hands each its part. */
 class SafeModel(
     store: VaultFileStore,
     blobs: BlobFileStore,
-    /** What this machine remembers about each vault it opened (ADR-0014 §3). */
     freshness: FreshnessRecord,
-    clipboard: SecureClipboard,
-    /** Where a backup is while it is neither here nor there. */
+    private val clipboard: SecureClipboard,
+    /** Where a backup waits between the safe and the owner's file. */
     transferFolder: File,
     kdf: Argon2Parameters = Argon2Parameters.Default,
     exportKdf: Argon2Parameters = Argon2Parameters.Export,
     worker: CoroutineDispatcher = Dispatchers.Default,
-    /** The AWT event thread, because that is the thread Compose Desktop composes on. */
     main: CoroutineDispatcher = Dispatchers.Swing,
     clock: () -> Long = System::currentTimeMillis,
     maxImportBytes: Int = VaultSession.MaxImportBytes,
@@ -62,7 +53,7 @@ class SafeModel(
 
     val isOpen: Boolean get() = phase == Phase.Unlocked
 
-    /** Whether there is a key to lose: an open vault, or an older copy that waits for the owner's answer (ADR-0014 §3). */
+    /** Whether there is a key to lose: an open vault, or an older copy that waits for the owner's answer. */
     val holding: Boolean get() = isOpen || unlocking.olderCopy != null
 
     val outcome: LastOutcome = access.outcome
@@ -76,20 +67,17 @@ class SafeModel(
         )
     val unlocking = UnlockModel(access, kdf, onOpened = ::opened, onClosed = ::closed)
 
-    /** Every feature lets go of what it holds of the open vault, and then the key goes. */
+    fun copySecret(text: String) = clipboard.copy(text, sensitive = true)
+
     fun lock() {
         sessions.lock()
         outcome.clear()
-        // Where the owner was is a fact about an open vault: unlocking lands on the list, not on
-        // the entry that was open when somebody else sat down.
+        // Unlocking lands on the list, not on the entry that was open before.
         navigation.clear()
         closed()
     }
 
-    /**
-     * Locks and stops the background work, but for a file being written where the owner chose:
-     * the process ends after this, and would end that halfway. The model is spent afterwards.
-     */
+    /** Waits for a file being written where the owner chose. The model cannot be used afterwards. */
     fun close() {
         lock()
         scope.cancel()

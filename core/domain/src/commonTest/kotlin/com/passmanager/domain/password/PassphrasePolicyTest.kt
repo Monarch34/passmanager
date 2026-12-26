@@ -7,7 +7,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** R-VAULT-13: what counts as one character, and where the floor is (ADR-0012 §1, §2). */
+/** ADR-0012 §1, §2. */
 class PassphrasePolicyTest {
 
     private val composedG = "ğ"

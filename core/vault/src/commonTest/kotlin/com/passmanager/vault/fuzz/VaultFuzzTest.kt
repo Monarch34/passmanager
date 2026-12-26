@@ -46,8 +46,7 @@ internal class VaultFuzzTest {
                         maxLengthBoundary = base.size,
                         lengthFieldOffsets = lengthOffsets,
                     )
-                    // Pure parse stage only: skip inputs that still parse as Sealed so a mutated
-                    // descriptor never triggers Argon2 derivation.
+                    // Inputs that still parse are skipped: a mutated descriptor could be costly to derive.
                     val parsed = try {
                         PmVault.parse(input)
                     } catch (t: Throwable) {
@@ -83,8 +82,7 @@ internal class VaultFuzzTest {
         try {
             Secret.ofUtf8(ExportPassphrase).use { passphrase ->
                 repeat(count) { i ->
-                    // Mutate only bytes after the 31-byte descriptor so the fixture's minimum
-                    // Argon2 parameters stay intact.
+                    // The descriptor stays intact, so that the derivation stays cheap.
                     val input = mutator.mutateAfter(
                         seedInput = exportBytes,
                         preservePrefix = VaultDescriptor.Size,
@@ -112,7 +110,6 @@ internal class VaultFuzzTest {
         }.vaultKey
         val seed = TestData.FuzzSeed xor 0x24L
         val mutator = Mutator(seed)
-        // Each read derives the export's key from its passphrase; the fixture's Argon2 is minimal.
         val count = minOf(DamagedBodyImportCases, TestData.FuzzIterations)
         var previewed = 0
 

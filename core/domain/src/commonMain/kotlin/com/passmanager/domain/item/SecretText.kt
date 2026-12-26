@@ -11,68 +11,27 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * A field of an item that is the thing an attacker came for: a password, a card number, a
- * security code.
- *
- * The distinction between this and an ordinary `String` field is the whole point. A vault
- * item's title, its website and its notes are not what a breach is about; its password is.
- * Marking that difference in the type means the compiler knows which fields must not be
- * printed, and that a decrypted vault sitting in memory for the duration of a session holds
- * its passwords in something that can be erased.
- *
- * Version 1 stored every field as a `String` and said so honestly in a comment — "JVM
- * String is immutable and cannot be zeroed. Minimize retention in ViewModels" — which is a
- * rule a person has to remember at every call site. This is the same rule expressed as a
- * type.
- *
- * ### What still becomes text
- *
- * Only what the owner reveals or copies: a text field, the clipboard and the screen take a
- * `String`, and that copy lives until the collector frees it. The vault body is read and
- * written from bytes (ADR-0013), so loading and saving make no `String` of a secret, and
- * [matchesFolded] searches one without making one.
+ * A secret field of an item: it can be erased, and it never prints its value. It becomes a `String`,
+ * which cannot be erased, only through [reveal] and [revealed] (ADR-0013).
  */
 @Serializable(with = SecretTextSerializer::class)
 public class SecretText private constructor(private val secret: Secret) {
 
-    /** True for an absent field, so callers can skip an empty password without revealing it. */
     public val isEmpty: Boolean get() = secret.size == 0
 
-    /**
-     * Runs [block] with the field's text.
-     *
-     * A `String` is unavoidable here — it is what a text field, a clipboard and an autofill
-     * response all take — but it is created at the moment of use and not held by this
-     * object, which is the difference that matters.
-     */
+    /** The text must not outlive [block]. */
     public fun <R> reveal(block: (String) -> R): R = secret.reveal { block(it.decodeToString()) }
 
     /**
-     * The text, for the instant it is displayed or copied.
-     *
-     * [reveal] is the better shape and the one Kotlin callers should use, because the value
-     * cannot outlive the block. This exists because Swift cannot use it: a generic return
-     * crosses the Objective-C bridge as `Any?`, so every call site would be a cast. The
-     * result must not be stored — assign it to a view and let it go.
+     * For Swift, where [reveal]'s generic result arrives as `Any?`. Kotlin callers use [reveal]. Do not
+     * store the result.
      */
     public fun revealed(): String = reveal { it }
 
-    /**
-     * A copy of the field's bytes, which the caller owns and must destroy.
-     *
-     * For the one consumer that takes bytes rather than text: the desktop link seals a password
-     * into a frame, and going through [reveal] would make a `String` of it first — a copy
-     * nothing can erase, made for a value that never needed to be text on this device.
-     */
+    /** A copy of the bytes, which the caller must destroy. */
     public fun toSecret(): Secret = secret.reveal { Secret.of(it) }
 
-    /**
-     * True if [needle], already folded for search, occurs in this field folded the same way.
-     *
-     * The field is decoded into a `CharArray` that is wiped before this returns, so a search
-     * that looks in every password of the vault leaves none of them behind as text (ADR-0013
-     * §2). Only the needle, which the owner typed, is a `String`.
-     */
+    /** [needle] must already be folded. Makes no `String` of the field (ADR-0013 §2). */
     public fun matchesFolded(needle: String): Boolean {
         if (needle.isEmpty()) return true
         return withChars { chars, length ->
@@ -81,17 +40,10 @@ public class SecretText private constructor(private val secret: Secret) {
         }
     }
 
-    /**
-     * How many characters the text has, as `String.length` counts them, worked out from the
-     * bytes: for a mask as long as the value, without the value (ADR-0013).
-     */
+    /** As `String.length` counts it, without making the text (ADR-0013). */
     public val length: Int get() = withChars { _, length -> length }
 
-    /**
-     * Runs [block] with the field decoded into a `CharArray` and its length; the array is
-     * wiped before this returns. For code that must look at the characters of a secret
-     * without making a `String` of it.
-     */
+    /** For looking at the characters without making a `String`. The array is wiped afterwards. */
     internal fun <R> withChars(block: (chars: CharArray, length: Int) -> R): R = secret.reveal { bytes ->
         val chars = CharArray(bytes.size)
         try {
@@ -103,10 +55,9 @@ public class SecretText private constructor(private val secret: Secret) {
 
     public fun destroy(): Unit = secret.destroy()
 
-    /** Whether [destroy] has run: a locked vault's fields are destroyed (ADR-0013 §3). */
+    /** True for every field of a locked vault (ADR-0013 §3). */
     public val isDestroyed: Boolean get() = secret.isDestroyed
 
-    /** Never the contents. This is the property that survives a careless log statement. */
     public override fun toString(): String = if (isEmpty) "SecretText(empty)" else "SecretText(hidden)"
 
     public override fun equals(other: Any?): Boolean = other is SecretText && secret == other.secret
@@ -124,8 +75,8 @@ public class SecretText private constructor(private val secret: Secret) {
 }
 
 /**
- * UTF-8 [bytes] into UTF-16 [out], which holds at least `bytes.size` characters; returns how
- * many were written. A malformed sequence becomes U+FFFD, as `decodeToString` makes it.
+ * [out] must hold `bytes.size` characters; returns how many were written. A malformed sequence
+ * becomes U+FFFD, as in `decodeToString`.
  */
 private fun decodeUtf8Into(bytes: ByteArray, out: CharArray): Int {
     var i = 0
@@ -167,7 +118,7 @@ private fun decodeUtf8Into(bytes: ByteArray, out: CharArray): Int {
     return n
 }
 
-/** Where [needle] first occurs in the first [length] characters of [chars], or -1. */
+/** Looks only at the first [length] characters. */
 private fun indexOf(chars: CharArray, length: Int, needle: String): Int {
     val last = length - needle.length
     var start = 0

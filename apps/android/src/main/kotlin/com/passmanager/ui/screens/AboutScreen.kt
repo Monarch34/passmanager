@@ -25,13 +25,7 @@ import com.passmanager.ui.components.ScreenScaffold
 import com.passmanager.ui.components.SectionFootnote
 import com.passmanager.ui.components.SectionHeader
 
-/**
- * What this application is, and what it is made of.
- *
- * The licences are not a formality: the glyphs are Material Icons under Apache 2.0 and the
- * bundled typeface is under the Open Font License, and both require the notice to travel with
- * the thing that uses them.
- */
+/** Apache 2.0 (Material Icons) and the Open Font License (Inter) require their notices to ship with the app. */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     ScreenScaffold("About", onBack, heroTitle = true) {

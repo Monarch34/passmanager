@@ -8,13 +8,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 
-/** HKDF-SHA-256 against RFC 5869's own test cases. */
 class HkdfTest {
 
-    /**
-     * RFC 5869 appendix A.1: salt, info, and 42 bytes of output — more than one hash block,
-     * so it also covers the chaining that makes T(2) depend on T(1).
-     */
+    /** 42 bytes: more than one block, so T(2) depends on T(1). */
     @Test
     fun `RFC 5869 test case 1`() {
         assertEquals(
@@ -29,12 +25,7 @@ class HkdfTest {
         )
     }
 
-    /**
-     * RFC 5869 appendix A.3: no salt and no info. The absent salt becomes a block of zeros
-     * rather than being skipped, and this vector is the only thing that proves it — an
-     * implementation that skipped the extract step entirely would still return 42 plausible
-     * bytes.
-     */
+    /** No salt: it must become a block of zeros, not a skipped extract step. */
     @Test
     fun `RFC 5869 test case 3`() {
         assertEquals(
@@ -49,10 +40,6 @@ class HkdfTest {
         )
     }
 
-    /**
-     * The reason HKDF is here at all: two keys derived from one secret under different
-     * labels must be unrelated, so that losing one does not imply the other.
-     */
     @Test
     fun `different info produces unrelated output`() {
         val secret = Secret.of(hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
@@ -62,11 +49,6 @@ class HkdfTest {
         assertNotEquals(content, index)
     }
 
-    /**
-     * Output is produced in 32-byte blocks and truncated, so the boundaries are where a
-     * counter or a copy length goes wrong. The full range is also the specification's
-     * ceiling: the block counter is one byte.
-     */
     @Test
     fun `lengths across the block boundaries are prefixes of one another`() {
         val secret = Secret.of(hex("00112233445566778899aabbccddeeff"))

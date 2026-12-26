@@ -1,6 +1,5 @@
 package com.passmanager.link
 
-/** Hex helpers for tests, so vectors are written in the notation their sources use. */
 internal fun hex(value: String): ByteArray {
     require(value.length % 2 == 0) { "hex string has an odd length: ${value.length}" }
     return ByteArray(value.length / 2) { i ->

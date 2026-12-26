@@ -32,26 +32,17 @@ import androidx.compose.ui.unit.dp
 import com.passmanager.design.Metrics
 import com.passmanager.desktop.ui.theme.PillShape
 
-/**
- * The widest a pane's content grows. A row is read as one line, from its name on the left to its
- * button on the right, and past this the eye loses it on the way. Half of a 2560 screen still fills:
- * a margin of a few dozen pixels there looks like a mistake and not like a margin.
- */
+/** A row is read as one line, from its name to its button, and past this width the eye loses it. */
 private val ContentMaxWidth = 1280.dp
 
-/** From a pane's edge to what is read in it, the same in every pane. */
 val PaneMargin = Metrics.Space.XL.dp
 
-/** From a pane's edge to a row's highlight: the scroll bar stands in it, clear of the row and of the edge. */
+/** From a pane's edge to a row's highlight; the scroll bar stands in it. */
 internal val RowMargin = Metrics.Space.M.dp
 
-/**
- * As wide as the pane, and centred in it from [ContentMaxWidth] on. For what is read. What belongs
- * to the window goes without it, from edge to edge: a line, a bar, the area that scrolls.
- */
+/** As wide as the pane, centred in it from [ContentMaxWidth] on. */
 fun Modifier.paneContent(): Modifier = fillMaxWidth().wrapContentWidth().widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/** A page of cards or fields that may be taller than the window. */
 @Composable
 fun ScrollPane(spacing: Int = 0, content: @Composable ColumnScope.() -> Unit) = Scrolling(Alignment.TopCenter) {
     Column(
@@ -61,7 +52,7 @@ fun ScrollPane(spacing: Int = 0, content: @Composable ColumnScope.() -> Unit) = 
     )
 }
 
-/** What stands in front of the entries: one card, no wider than [width], in the middle of the window. */
+/** One card, no wider than [width], in the middle of the window. */
 @Composable
 fun GatePane(width: Int = Metrics.Layout.FORM, content: @Composable ColumnScope.() -> Unit) = Scrolling(Alignment.Center) {
     Column(
@@ -80,7 +71,7 @@ private fun Scrolling(alignment: Alignment, content: @Composable BoxScope.() -> 
     }
 }
 
-/** A list of rows that may be longer than the window. Each row takes [paneContent] itself. */
+/** Each row takes [paneContent] itself. */
 @Composable
 fun ScrollList(state: LazyListState, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     Box(modifier.fillMaxSize()) {
@@ -94,10 +85,7 @@ fun ScrollList(state: LazyListState, modifier: Modifier = Modifier, content: Laz
     }
 }
 
-/**
- * A hairline along the top edge while something is scrolled out past it: a row cut in half there
- * reads as going under. [state] is read in the drawing, so scrolling composes nothing.
- */
+/** A line along the top while something is scrolled out past it. [state] is read while drawing, so scrolling recomposes nothing. */
 @Composable
 private fun Modifier.scrollEdge(state: ScrollableState): Modifier {
     val colour = MaterialTheme.colorScheme.outlineVariant
@@ -107,7 +95,6 @@ private fun Modifier.scrollEdge(state: ScrollableState): Modifier {
     }
 }
 
-/** Says how much there is and takes a drag. Nothing is drawn when everything fits. */
 @Composable
 private fun BoxScope.PaneScrollbar(adapter: ScrollbarAdapter) {
     VerticalScrollbar(

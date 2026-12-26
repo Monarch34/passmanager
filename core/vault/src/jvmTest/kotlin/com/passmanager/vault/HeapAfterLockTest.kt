@@ -17,14 +17,14 @@ import kotlin.io.path.deleteIfExists
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
- * The whole JVM heap after a lock, unreachable objects included, holds none of the vault's
- * secrets in any encoding a `String` or a `CharArray` would leave (ADR-0013).
+ * Searches the whole JVM heap, unreachable objects included, for the vault's secrets in every
+ * encoding a `String` or a `CharArray` would leave (ADR-0013).
  *
- * The secrets are drawn at random and built as bytes straight into the fields the vault
- * adopts. The test keeps only a masked copy, so the one place a secret could legitimately
- * still be is not in the heap it searches; the secrets are unmasked after the dump is taken.
+ * The secrets are random and the test keeps them only masked until the dump is taken, so that it
+ * does not find its own copy.
  */
 class HeapAfterLockTest {
 
@@ -32,7 +32,7 @@ class HeapAfterLockTest {
     private val random = SecureRandom()
     private val masks = ArrayList<Pair<ByteArray, ByteArray>>()
 
-    /** A fresh random secret, owned by the field; the test remembers it masked. */
+    /** Owned by the field; the test remembers it only masked. */
     private fun secret(): SecretText {
         val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
         val bytes = ByteArray(SecretLength) { alphabet[random.nextInt(alphabet.length)].code.toByte() }
@@ -48,7 +48,7 @@ class HeapAfterLockTest {
         val store = InMemoryVaultStore()
         val blobs = InMemoryBlobs()
 
-        // Written: every kind of secret field goes through the body writer.
+        // Every kind of secret field goes through the body writer.
         val first = Secret.ofUtf8(TestPassphrase).use { Vault.create(store, blobs, it, cheap) }
         first.save(item(ItemPayload.Login("Mail", notes = secret(), username = "ayse", password = secret())))
         first.save(item(ItemPayload.Card("Card", notes = secret(), cardNumber = secret(), cardCvc = secret())))
@@ -62,20 +62,26 @@ class HeapAfterLockTest {
         )
         first.lock()
 
-        // Read, searched through every secret, written again, locked.
+        // Read, searched through every secret, changed, put under another passphrase, locked.
         val second = Secret.ofUtf8(TestPassphrase).use {
             assertIs<UnlockResult.Unlocked>(Vault.unlock(store, blobs, it)).session
         }
         assertEquals(3, second.items.size)
         assertEquals(emptyList(), second.search("nothing has this"))
-        second.save(item(ItemPayload.Note("Note", notes = secret())))
+        val note = item(ItemPayload.Note("Note", notes = secret()))
+        second.save(note)
+        second.save(note.copy(payload = ItemPayload.Note("Note", notes = secret())))
+        second.delete(note.id, now = 1_700_000_000_001)
+        Secret.ofUtf8(TestPassphrase).use { current ->
+            Secret.ofUtf8(OtherPassphrase).use { next -> assertTrue(second.changePassphrase(current, next, cheap)) }
+        }
         second.lock()
 
         val found = dumpAndSearch()
         assertEquals(emptyList(), found, "secrets found in the heap after the lock")
     }
 
-    /** Dumps the heap, then names each secret found in it and the encoding it was found in. */
+    /** Names each secret found and the encoding it was found in. */
     private fun dumpAndSearch(): List<String> {
         val dir = Files.createTempDirectory("heap-after-lock")
         val file = dir.resolve("heap.hprof")

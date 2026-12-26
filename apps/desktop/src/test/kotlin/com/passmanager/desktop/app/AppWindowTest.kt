@@ -16,7 +16,6 @@ import com.passmanager.desktop.tools.PressedScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** What the window learns from the desktop, and what it remembers of itself. */
 class AppWindowTest {
 
     private var focused by mutableStateOf(true)
@@ -26,13 +25,11 @@ class AppWindowTest {
         CompositionLocalProvider(LocalWindowInfo provides info, content = content)
     }
 
-    /** Makes a [change] in the window and gives what waits for it time to be done. */
+    /** Makes a [change] and gives the window time to react to it. */
     private fun PressedScreen.after(change: () -> Unit = {}) {
         Snapshot.withMutableSnapshot(change)
         repeat(10) { draw(); Thread.sleep(20) }
     }
-
-    // ── The size ──
 
     private val asked = DpSize(720.dp, 640.dp)
     private val state = WindowState(size = asked)
@@ -80,8 +77,6 @@ class AppWindowTest {
         assertEquals(asked, kept)
     }
 
-    // ── The scale ──
-
     @Test
     fun `R-DESKTOP-12 the window is as much larger as the desktop's scale is than Java's`() {
         assertEquals(listOf(2f, 1f, 1f), listOf(zoomFor(2, 1f), zoomFor(2, 2f), zoomFor(1, 1f)))
@@ -91,8 +86,6 @@ class AppWindowTest {
     fun `R-DESKTOP-12 the window keeps its size when the desktop names no scale`() {
         assertEquals(1f, zoomFor(null, 1f))
     }
-
-    // ── The theme ──
 
     private var followed by mutableStateOf(true)
     private var desktop: Boolean? = false

@@ -36,15 +36,6 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * An opened attachment stands in for the screen it was opened from, and gives it back as it was.
- *
- * It is drawn in place of that screen rather than as a screen of its own. So it has to answer
- * back itself, or back went to whatever answered next: the entry was closed with it, or the
- * editor was left (R-ATTACH-03). And it has to really take the place: drawn over a screen that is
- * still there, that screen shows through it, takes its taps and is read out to a screen reader
- * (R-ATTACH-04).
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk], qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -97,8 +88,7 @@ class AttachmentBackTest {
         app.model.open(Route.Editor(note.id.value))
         app.launch()
 
-        // Opened the way a screen reader opens it, not by a tap at the tile's centre: what is
-        // asked here is what back does once it is open.
+        // Not by a tap at the tile's centre: only what Back does is asked here.
         rule.onNodeWithContentDescription("Open $file")
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick)
@@ -110,7 +100,7 @@ class AttachmentBackTest {
         assertEquals(Route.Editor(note.id.value), app.model.route, "the editor is still open")
     }
 
-    // A note long enough to put the file below the fold, so that "where it was left" means something.
+    // Long enough to put the file below the fold.
     private val longNotes = (1..40).joinToString("\n") { "Line $it of the router's label." }
 
     @Test
@@ -118,8 +108,7 @@ class AttachmentBackTest {
     fun `R-ATTACH-04 a file opened from an entry takes its place and the entry comes back where it was left`() {
         val app = AppHost(rule)
         val note = noteWithAFile(app)
-        // The entry keeps its note hidden, so it is files, on a short screen, that make the page
-        // longer than the screen.
+        // The entry keeps its note hidden, so it takes files to make the page longer than the screen.
         (1..7).forEach { app.model.attachBytes(note, "page-$it.txt", "text/plain", byteArrayOf(1)) }
         app.model.open(Route.Entry(note.id.value))
         app.launch()
@@ -148,8 +137,7 @@ class AttachmentBackTest {
         rule.onNodeWithText("Home Wi-Fi").performTextReplacement("Home Wi-Fi 5G")
         val tile = rule.onNodeWithContentDescription("Open $file")
         tile.assertIsNotDisplayed()
-        // The page itself, to its end: the tiles have a scrolling row of their own, and scrolling
-        // "to the tile" would move only that.
+        // The page itself: the tiles have a scrolling row of their own, which `performScrollTo` would move.
         rule.onNode(keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyDescendant(hasContentDescription("Open $file")))
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, Float.MAX_VALUE) }
         tile.assertIsDisplayed()

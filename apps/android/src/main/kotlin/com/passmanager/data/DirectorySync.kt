@@ -5,17 +5,8 @@ import android.system.OsConstants
 import java.io.File
 
 /**
- * Forces [directory]'s entries, so a rename in it survives a power failure and not just the
- * renamed file's contents.
- *
- * Through `Os.open`, because Java cannot do it: a directory opened as a `FileInputStream`
- * or `FileOutputStream` throws "Is a directory" on every Android filesystem, so the
- * obvious-looking version of this method would be a durability guarantee that never once
- * executed.
- *
- * Failures are swallowed deliberately. The file has already been written and renamed by
- * this point; refusing the whole save because a durability hint was rejected would turn
- * a weaker guarantee into no save at all.
+ * Makes a rename in [directory] survive a power failure. Through `Os.open`, because a Java stream cannot
+ * open a directory. A failure is ignored: the file is in place already, and refusing the save would be worse.
  */
 internal fun syncDirectory(directory: File) {
     runCatching {

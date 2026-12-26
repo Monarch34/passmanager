@@ -4,17 +4,7 @@ import com.passmanager.vault.BlobFileStore
 import java.io.File
 import java.io.RandomAccessFile
 
-/**
- * Attachments, one file each, in a directory of their own beside the vault.
- *
- * Separate from the vault file so that a directory listing is exactly what it appears to be —
- * a count of attachments and nothing else. The names are the random identifiers, and every
- * other fact about an attachment is inside its seal.
- *
- * The same write protocol as the vault: whole file to a temporary name, forced to the disk,
- * then renamed. An attachment is a scan of something the user may no longer have, so a
- * half-written one is worth avoiding as much as a half-written vault.
- */
+/** Attachments, one file each, named by random id. Written as the vault is: whole to a temporary name, then renamed. */
 class JvmBlobFileStore(dataDirectory: File) : BlobFileStore {
 
     private val directory = File(dataDirectory.absoluteFile, "blobs")
@@ -27,11 +17,7 @@ class JvmBlobFileStore(dataDirectory: File) : BlobFileStore {
 
     override fun read(id: String): ByteArray = file(id).readBytes()
 
-    /**
-     * Reads at most [maxBytes], and genuinely stops there. `readBytes().copyOf(n)` would satisfy
-     * the signature and defeat the purpose: the point of a prefix read is that listing an
-     * item's attachments does not pull megabytes off the disk per row.
-     */
+    /** Must not read the whole file: listing an entry's attachments calls this for each one. */
     override fun readPrefix(id: String, maxBytes: Int): ByteArray {
         RandomAccessFile(file(id), "r").use { handle ->
             val length = minOf(maxBytes.toLong(), handle.length()).toInt()
@@ -56,13 +42,7 @@ class JvmBlobFileStore(dataDirectory: File) : BlobFileStore {
         directory.listFiles { _, name -> name.endsWith(Writing) }?.forEach { it.delete() }
     }
 
-    /**
-     * Rejects anything that is not a bare identifier.
-     *
-     * The name comes from inside a file this application wrote, but a container is a thing an
-     * attacker can hand over: without this, a crafted identifier of `../vault.pmvault` would
-     * make a read or a delete escape this directory entirely.
-     */
+    /** The id can come from a crafted file: `../vault.pmvault` would escape this directory. */
     private fun file(id: String): File {
         require(isIdentifier(id)) { "an attachment identifier is lower-case hexadecimal" }
         return File(directory, id)

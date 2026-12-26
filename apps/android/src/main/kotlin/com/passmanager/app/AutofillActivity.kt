@@ -27,9 +27,8 @@ import com.passmanager.ui.theme.PassManagerTheme
 import com.passmanager.unlock.LockScreen
 
 /**
- * Behind the row: unlock, choose, fill, over the browser and gone again. Behind Android's question
- * whether to save a typed password: unlock, choose, save. The result is `RESULT_CANCELED`, an
- * activity's own default, unless a form was filled.
+ * Behind the autofill row: unlock, choose, fill. Behind Android's question whether to save a typed
+ * password: unlock, choose, save. The result stays `RESULT_CANCELED` unless a form was filled.
  */
 class AutofillActivity : FragmentActivity() {
 
@@ -65,7 +64,7 @@ class AutofillActivity : FragmentActivity() {
             finish()
         }
 
-        setVaultContent {
+        setVaultContent(used = model.idle::used) {
             PassManagerTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion()) {
@@ -84,8 +83,8 @@ class AutofillActivity : FragmentActivity() {
     }
 
     /**
-     * Every way out ends here, Back included, so none leaves the vault open. The window keeps its
-     * last picture while Android moves it away: once locked, it would be drawn empty first.
+     * Every way out ends here, Back included, so none leaves the vault open. The window keeps its last
+     * picture while Android moves it away: once locked, it would be drawn empty.
      */
     override fun finish() {
         val gone = SystemClock.uptimeMillis() + GoneAfterMs
@@ -94,7 +93,12 @@ class AutofillActivity : FragmentActivity() {
         super.finish()
     }
 
-    /** The screen going off ends it at once. Whatever else pauses it may only stand in front. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        model?.idle?.used()
+    }
+
+    /** Only the screen going off ends it: a dialog in front pauses it too. */
     override fun onPause() {
         super.onPause()
         if (!getSystemService(PowerManager::class.java).isInteractive) finish()
@@ -106,7 +110,7 @@ class AutofillActivity : FragmentActivity() {
         if (!isChangingConfigurations) finish()
     }
 
-    /** What the row's intent says about the form, and [ExtraToken]. Nothing of the vault is among it. */
+    /** Extras of the row's intent. Nothing of the vault is among them. */
     internal companion object {
         const val ExtraHost = "com.passmanager.autofill.HOST"
         const val ExtraUsername = "com.passmanager.autofill.USERNAME"
@@ -121,7 +125,7 @@ class AutofillActivity : FragmentActivity() {
     }
 }
 
-/** The form the row was drawn for. Whoever sent the intent may have added to it; nothing else is read. */
+/** The form the row was drawn for. The sender may have added extras; nothing else is read. */
 private fun Intent.loginForm(): LoginForm? {
     val host = getStringExtra(AutofillActivity.ExtraHost) ?: return null
     val named = getStringExtra(AutofillActivity.ExtraKind)

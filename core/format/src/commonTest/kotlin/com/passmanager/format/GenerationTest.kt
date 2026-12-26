@@ -9,7 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The body's `generation` member and schema 2 (ADR-0014 §1). */
+/** ADR-0014 §1. */
 class GenerationTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -57,7 +57,6 @@ class GenerationTest {
             val sealed = assertIs<VaultParse.Sealed>(PmVault.parse(bytes))
             assertEquals(2, sealed.descriptor.schema)
             assertEquals(1, sealed.descriptor.minSchema)
-            // The schema is the body's associated data: the body opens under what was written.
             assertNotNull(sealed.openWithVaultKey(key))
         }
     }

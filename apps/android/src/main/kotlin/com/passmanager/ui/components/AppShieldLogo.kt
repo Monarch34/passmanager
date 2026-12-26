@@ -18,19 +18,8 @@ import com.passmanager.R
 import com.passmanager.design.Logo
 
 /**
- * The mark: the shield, centred on its fixed mint plate.
- *
- * The same drawing the launcher icon places, framed by the same fraction, so the tile on the home
- * screen and the mark on the lock screen are one lockup rather than two that resemble each other.
- * The desktop packs the same XML file and draws it itself (`design/ShieldArt.kt`).
- *
- * The plate is `@color/logo_plate` and deliberately not the running scheme's
- * `primaryContainer`: the art is fixed light-scheme colour, and on the dark scheme's container the
- * outer shield measures 1.22:1 — the mark disappears at night. `ColourTokenTest` keeps the plate
- * legible; the shield itself is drawn in its own six colours and is never tinted.
- *
- * It says nothing to a screen reader. A logo beside a title the reader already announces is one
- * more thing between a blind owner and their passwords.
+ * The plate is the fixed `logo_plate` and not the scheme's `primaryContainer`: on that the shield
+ * cannot be seen in the dark theme.
  */
 @Composable
 fun AppShieldLogo(size: Dp, modifier: Modifier = Modifier) {

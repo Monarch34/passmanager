@@ -8,36 +8,14 @@ import com.passmanager.crypto.wipe
  * The `Noise_NK_25519_AESGCM_SHA256` handshake (§7.5):
  *
  * ```
- *   <- s
+ *   <- s          the desktop's session key, known to the phone from the QR
  *   ...
  *   -> e, es
  *   <- e, ee
  * ```
  *
- * The responder's static key `s` is known to the initiator before the first message — on
- * this link it is the desktop's per-session key, carried by the QR and by nothing else. That
- * single fact is what the pattern buys:
- *
- * - **Message 1 is encrypted to the desktop.** The phone's ephemeral is sent in clear (it
- *   has to be), but the payload is sealed under `es`, so only the holder of `s` can read or
- *   answer it. There is no bearer token to sniff; possession of the QR is proven by being
- *   able to speak at all.
- * - **Message 2 authenticates the desktop.** Its payload is sealed under `es` and `ee`, and
- *   a party without `s` cannot produce it.
- * - **Transport messages are forward secret** (payload security property 5 for the
- *   initiator's data after message 2): both ephemerals die with the session.
- *
- * What the pattern does not do is authenticate the phone to the desktop beyond "it saw the
- * QR". That is the six-digit code's job, one layer up.
- *
- * ### Shape of the API
- *
- * One object per handshake, one method per direction, and the state machine is the step
- * counter: an initiator writes then reads, a responder reads then writes, and calling the
- * wrong one is a programming error, not a protocol event. Any failure — a malformed message,
- * an authentication failure, a small-order key — destroys the state and returns `null`; the
- * caller closes the connection and learns nothing more, because there is nothing more that
- * is safe to tell it.
+ * It authenticates the desktop to the phone, but of the phone it proves only that it saw the QR; the six-digit code
+ * does the rest. Any failure destroys the state and returns null, and the peer must be told nothing about it.
  */
 public class NkHandshake private constructor(
     private val role: Role,
@@ -52,19 +30,16 @@ public class NkHandshake private constructor(
     private var step = 0
     private var failed = false
 
-    /** The peer's ephemeral public key once its message has been read; null before. */
+    /** Null until the peer's message has been read. */
     public var remoteEphemeral: ByteArray? = null
         private set
 
-    /** The transcript hash so far. After completion, the value the SAS is derived from. */
+    /** The transcript so far. Once complete, the SAS is derived from it. */
     public val handshakeHash: ByteArray get() = symmetric.handshakeHash
 
     public val isComplete: Boolean get() = step == 2 && !failed
 
-    /**
-     * Writes the next handshake message carrying [payload]. Null if the DH with a peer key
-     * fails, which can only happen when the key from the QR is not a valid point.
-     */
+    /** Null if the peer's public key is not usable. */
     public fun writeMessage(payload: ByteArray): ByteArray? {
         check(!failed) { "this handshake has failed" }
         check(if (role == Role.Initiator) step == 0 else step == 1) { "not this side's turn to write" }
@@ -73,9 +48,9 @@ public class NkHandshake private constructor(
         symmetric.mixHash(ephemeralPublic)
 
         val dh = when (role) {
-            // es, from the initiator: DH(e, rs).
+            // es
             Role.Initiator -> X25519.sharedSecret(ephemeral, remoteStatic!!)
-            // ee, from the responder: DH(e, re).
+            // ee
             Role.Responder -> X25519.sharedSecret(ephemeral, remoteEphemeral!!)
         } ?: return fail()
         dh.use { symmetric.mixKey(it) }
@@ -88,10 +63,7 @@ public class NkHandshake private constructor(
         return message
     }
 
-    /**
-     * Reads the peer's handshake message and returns its payload, or null if the message is
-     * malformed or fails to authenticate. The caller owns the returned secret.
-     */
+    /** Null if the message is malformed or does not authenticate. The caller owns the result. */
     public fun readMessage(message: ByteArray): Secret? {
         check(!failed) { "this handshake has failed" }
         check(if (role == Role.Responder) step == 0 else step == 1) { "not this side's turn to read" }
@@ -101,9 +73,9 @@ public class NkHandshake private constructor(
         symmetric.mixHash(peerEphemeral)
 
         val dh = when (role) {
-            // es, at the responder: DH(s, re).
+            // es
             Role.Responder -> X25519.sharedSecret(static!!, peerEphemeral)
-            // ee, at the initiator: DH(e, re).
+            // ee
             Role.Initiator -> X25519.sharedSecret(ephemeral, peerEphemeral)
         } ?: return fail()
         dh.use { symmetric.mixKey(it) }
@@ -114,15 +86,11 @@ public class NkHandshake private constructor(
         return payload
     }
 
-    /**
-     * The transport keys, once both messages have been exchanged. The initiator sends on the
-     * first key and the responder on the second, as §5.2's `Split` defines; the ephemeral
-     * dies here.
-     */
+    /** The initiator sends with the first key and the responder with the second (§5.2). Once: this state is then spent. */
     public fun split(): TransportKeys {
         check(isComplete) { "the handshake is not complete" }
         val (first, second) = symmetric.split()
-        ephemeral.destroy()
+        destroy()
         return when (role) {
             Role.Initiator -> TransportKeys(send = first, receive = second)
             Role.Responder -> TransportKeys(send = second, receive = first)
@@ -144,11 +112,7 @@ public class NkHandshake private constructor(
         public const val ProtocolName: String = "Noise_NK_25519_AESGCM_SHA256"
         private const val TagSize = 16
 
-        /**
-         * The phone's side: it knows the desktop's static key from the QR and the prologue is
-         * the QR's own text, so a scanned QR that differs by one byte from what the desktop
-         * showed fails at the first message.
-         */
+        /** The phone's side. [prologue] holds the exact text of the QR, so one changed byte fails the first message. */
         public fun initiator(
             remoteStatic: ByteArray,
             prologue: ByteArray,
@@ -161,11 +125,7 @@ public class NkHandshake private constructor(
             return NkHandshake(Role.Initiator, symmetric, ephemeral, static = null, remoteStatic = remoteStatic.copyOf())
         }
 
-        /**
-         * The desktop's side. [static] is borrowed — it outlives this handshake because a
-         * reconnection within the session handshakes to the same key — and [ephemeral] may be
-         * pre-drawn so its hash can be committed in the QR.
-         */
+        /** The desktop's side. [static] is borrowed, not destroyed here: a resumed session handshakes with it again. */
         public fun responder(
             static: Secret,
             prologue: ByteArray,
@@ -181,17 +141,11 @@ public class NkHandshake private constructor(
     }
 }
 
-/**
- * The two directions of an established link.
- *
- * Transport messages carry no associated data (§5.2, `zerolen`), so a caller has two
- * methods and no parameters to get wrong.
- */
 public class TransportKeys internal constructor(public val send: CipherState, public val receive: CipherState) {
 
     public fun encrypt(plaintext: ByteArray): ByteArray = send.encryptWithAd(Empty, plaintext)
 
-    /** The caller owns the result. Null on any failure, with the counter untouched. */
+    /** The caller owns the result. Null on failure, with the counter unchanged. */
     public fun decrypt(ciphertext: ByteArray): Secret? = receive.decryptWithAd(Empty, ciphertext)
 
     public fun destroy() {

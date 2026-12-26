@@ -10,22 +10,18 @@ struct AddEditItemView: View {
     @State private var category: ItemCategory = .login
     @State private var title = ""
     @State private var notes = ""
-    // Login
     @State private var username = ""
     @State private var address = ""
     @State private var password = ""
-    // Card
     @State private var cardholderName = ""
     @State private var cardNumber = ""
     @State private var cardCvc = ""
     @State private var cardExpiry = ""
-    // Bank
     @State private var bankName = ""
     @State private var accountNumber = ""
-    /// Held whole, dangling identifiers included. Those name cards that exist on another
-    /// device; nothing here can render them and nothing here may drop them.
+    /// All of them, also those of cards this device does not have: they exist on another device and
+    /// must not be dropped.
     @State private var cardIds: [ItemId] = []
-    // Identity
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var email = ""
@@ -130,9 +126,8 @@ struct AddEditItemView: View {
         let payload: ItemPayload
         switch category {
         case .card:
-            // Colour and linked apps are not fields this screen renders, so they are not ones
-            // it decides. Swift sees no Kotlin default, so both are passed empty and then taken
-            // from the version being replaced — in the model, where every editor gets one answer.
+            // This screen does not show colour or linked apps, so they are taken from the version
+            // being replaced.
             payload = ItemPayloadCard(
                 title: title, notes: secretNotes,
                 cardholderName: cardholderName,
@@ -143,10 +138,8 @@ struct AddEditItemView: View {
                 linkedApps: []
             ).withColourAndAppsFrom(earlier: existing?.payload as? ItemPayloadCard)
         case .bank:
-            // The password history is not a field this screen renders, so it is not one this
-            // screen decides. withHistoryFrom carries the old list forward and captures the
-            // password being replaced — in the model, where both apps reach one answer. This
-            // used to pass an empty list, which destroyed the history on every save.
+            // This screen does not show the password history. withHistoryFrom carries it on and
+            // adds the password being replaced; without it every save would erase the history.
             payload = ItemPayloadBank(
                 title: title, notes: secretNotes,
                 bankName: bankName,
@@ -171,18 +164,12 @@ struct AddEditItemView: View {
             )
         }
 
-        // An edit keeps the identity, the creation time, and the modification time of an
-        // entry nothing was actually typed into. All three rules live on the item, shared.
         let item = existing?.edited(payload: payload, now: now)
             ?? VaultItem(id: ItemId.companion.random(), createdAt: now, updatedAt: now, payload: payload)
         session.save(item)
         dismiss()
     }
 
-    /// The cards this account issues, chosen from the cards the vault already holds.
-    ///
-    /// No free-text field, because a link is an identifier and one typed by hand would name
-    /// nothing. A bank can therefore only be linked to a card that has already been entered.
     private var cardLinks: some View {
         let cards = session.items.filter { $0.category == .card }
         let linked = cardIds.compactMap { id in cards.first { $0.id == id } }

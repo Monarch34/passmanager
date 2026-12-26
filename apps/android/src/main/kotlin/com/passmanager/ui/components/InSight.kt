@@ -21,12 +21,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.flow.collectLatest
 
 /**
- * Scrolls what is being [written] clear of the keyboard, once that has come to rest (R-FLOW-40).
- *
- * A page follows the field that has the cursor by itself, but only one that was whole on it: the
- * sentence under a field stayed behind the keyboard, and so did the line touched in a note longer
- * than the screen. This asks for all it is put on, or for the [part] of it that matters, and again
- * when it grows, by the sentence that says what is wrong with it.
+ * Scrolls this, or the [part] of it that matters, clear of the keyboard while it is [written], and again
+ * when it grows (R-FLOW-40). By itself a page follows only the field, not the sentence under it.
  */
 @Composable
 internal fun Modifier.staysInSight(written: Boolean, part: () -> Rect? = { null }): Modifier {
@@ -38,7 +34,7 @@ internal fun Modifier.staysInSight(written: Boolean, part: () -> Rect? = { null 
     LaunchedEffect(written) {
         if (!written) return@LaunchedEffect
         snapshotFlow { keyboard.getBottom(density) to height }.collectLatest {
-            // Every step the keyboard takes starts this again, so only the last one gets past here.
+            // Each step of the keyboard starts this again, so only the last one gets past here.
             repeat(2) { withFrameNanos {} }
             place.bringIntoView(sought())
         }
@@ -46,6 +42,6 @@ internal fun Modifier.staysInSight(written: Boolean, part: () -> Rect? = { null 
     return bringIntoViewRequester(place).onSizeChanged { height = it.height }
 }
 
-/** The line the character at [cursor] is on, with half a line to spare above and below it. */
+/** The line [cursor] is on, with half a line to spare above and below. */
 internal fun TextLayoutResult.lineAround(cursor: Int): Rect =
     getCursorRect(cursor.coerceIn(0, layoutInput.text.length)).let { it.inflate(it.height / 2) }

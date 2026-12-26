@@ -32,14 +32,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.test.Test
 
-/**
- * The palette and the type scale drawn as themselves, in both themes.
- *
- * Every other picture shows colours doing a job, where a wrong one is easy to miss and hard to
- * name. These two show each role beside its own name and, for the pairs that carry text, the
- * contrast ratio measured from the values actually in the theme — so a judgement about a colour
- * can be made about that colour rather than about a screen.
- */
+/** Each colour beside its name, with the contrast measured from the theme's own values, and each type role. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])

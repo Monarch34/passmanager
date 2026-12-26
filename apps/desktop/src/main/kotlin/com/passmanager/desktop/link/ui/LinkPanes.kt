@@ -53,13 +53,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlinx.coroutines.delay
 
-/**
- * The screens in front of a paired session: a glyph on a plate, a heading, a sentence, and a
- * card no wider than the thing in it, centred in the window.
- *
- * Every pane takes plain values and callbacks, so the preview renderer can draw each state
- * without a socket, a phone or a clock.
- */
+/** Panes take plain values and callbacks, so that the preview renderer can draw them without a phone. */
 @Composable
 private fun Gate(
     glyph: String,
@@ -67,7 +61,6 @@ private fun Gate(
     subheading: String,
     tone: Tone = Tone.Calm,
     width: Int = Metrics.Layout.FORM,
-    /** False when all there is under the words is a button, which needs no frame of its own. */
     card: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -101,7 +94,6 @@ private fun Gate(
     }
 }
 
-/** What a pane's glyph says before its words do: waiting, working, or something went wrong. */
 private enum class Tone { Calm, Warning, Ended }
 
 @Composable
@@ -133,11 +125,7 @@ fun NoNetworkPane(onRetry: () -> Unit) {
     }
 }
 
-/**
- * The QR, and what to do with it. On a wide window the code and the steps sit side by side, the
- * way they are used — eyes on the steps, phone pointed at the code; on a narrow one they stack.
- * The address is shown so that a failed scan can be told apart from a wrong network.
- */
+/** The address is shown so that a failed scan can be told from a wrong network. */
 @Composable
 fun PairPane(qrText: String, name: String, address: String, port: Int, notice: String? = null) {
     Gate(
@@ -146,7 +134,6 @@ fun PairPane(qrText: String, name: String, address: String, port: Int, notice: S
         "Your phone and this computer need to be on the same network.",
         width = PairWidth,
     ) {
-        // Why this QR replaced the last one, when pairing stopped half-way.
         StatusBanner(notice, isError = false, Modifier.fillMaxWidth())
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= SideBySideMinWidth) {
@@ -192,7 +179,6 @@ fun PairPane(qrText: String, name: String, address: String, port: Int, notice: S
     }
 }
 
-/** The three things the owner does, numbered, with the phone's own glyph where they tap it. */
 @Composable
 private fun Steps(modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Metrics.Space.M.dp)) {
@@ -238,7 +224,6 @@ private const val QrSize = 220
 private const val StepSize = 26
 private val SideBySideMinWidth = 520.dp
 
-/** The six digits the phone shows, typed here. */
 @Composable
 fun EnterCodePane(status: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
     var code by remember { mutableStateOf("") }
@@ -264,7 +249,6 @@ fun EnterCodePane(status: String?, onSubmit: (String) -> Unit, onCancel: () -> U
     }
 }
 
-/** The check number, to be compared here, confirmed on the phone, and refused on either. */
 @Composable
 fun ConfirmSasPane(sas: String, onMismatch: () -> Unit) {
     Gate(
@@ -296,7 +280,6 @@ fun ConfirmSasPane(sas: String, onMismatch: () -> Unit) {
     }
 }
 
-/** The session is on hold: what happened, what to do, and how long is left. */
 @Composable
 fun SuspendedPane(endsAt: TimeMark) {
     fun secondsLeft() = -endsAt.elapsedNow().inWholeSeconds
@@ -345,7 +328,7 @@ private fun Waiting(text: String) {
 
 @Composable
 fun EndedPane(reason: DesktopLink.EndReason, lockedBy: LinkSessionModel.LockCause?, onPairAgain: () -> Unit) {
-    // The session's clock and this computer's own run out together, and either may be the first.
+    // The session's idle clock and this computer's run out together; either may be first.
     val locked = lockedBy ?: LinkSessionModel.LockCause.Idle.takeIf { reason == DesktopLink.EndReason.Idle }
     val (heading, body) = locked?.let(::lockedText) ?: endedText(reason)
     Gate(if (locked == null) Glyphs.DISCONNECT else Glyphs.LOCK, heading, body, tone = Tone.Ended, card = false) {
@@ -360,7 +343,6 @@ fun EndedPane(reason: DesktopLink.EndReason, lockedBy: LinkSessionModel.LockCaus
     }
 }
 
-/** Why this computer locked: the owner did it, or a setting did it for them. */
 private fun lockedText(cause: LinkSessionModel.LockCause): Pair<String, String> = when (cause) {
     LinkSessionModel.LockCause.Minimised ->
         "Locked when you minimised" to "The session with your phone ended. A password you copied stays until its time is up."

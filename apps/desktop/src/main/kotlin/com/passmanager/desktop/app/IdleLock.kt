@@ -2,43 +2,37 @@ package com.passmanager.desktop.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.passmanager.desktop.data.steadyMillis
 import kotlinx.coroutines.delay
 
-/**
- * When the person last touched the application.
- *
- * Fed by the window's pointer and key events and read by [IdleLock]. Nanoseconds from the
- * monotonic clock, so a wall-clock jump — a laptop waking from sleep — cannot make a minute of
- * absence look like none.
- */
-class ActivityMonitor(private val now: () -> Long = System::nanoTime) {
-
-    @Volatile
-    private var lastActivityNanos: Long = now()
+/** How long the person has been away from the window. */
+class ActivityMonitor(private val now: () -> Long = ::steadyMillis) {
+    private var touchedAt = now()
+    private var longest = 0L
 
     fun touch() {
-        lastActivityNanos = now()
+        val at = now()
+        longest = maxOf(longest, at - touchedAt)
+        touchedAt = at
     }
 
-    fun idleSeconds(): Long = (now() - lastActivityNanos) / 1_000_000_000L
+    /** The longest absence since the last call, one that a touch has ended included: a key press wakes a computer. */
+    fun takeAbsenceMillis(): Long = maxOf(longest, now() - touchedAt).also { longest = 0 }
 }
 
-/**
- * Locks the vault after [minutes] of no activity. Zero disables it.
- *
- * Polled once a second rather than scheduled from the last event, because a scheduled timer
- * has to be cancelled and re-armed on every mouse move and a poll does not; a second's
- * imprecision on a five-minute timeout costs nothing.
- */
+/** Calls [onIdle] after [minutes] without activity; zero turns it off. */
 @Composable
 fun IdleLock(monitor: ActivityMonitor, minutes: Int, enabled: Boolean, onIdle: () -> Unit) {
     LaunchedEffect(minutes, enabled) {
         if (minutes <= 0 || !enabled) return@LaunchedEffect
+        // An absence that ended before there was anything to lock.
+        monitor.takeAbsenceMillis()
         while (true) {
             delay(1_000L)
-            if (monitor.idleSeconds() >= minutes * 60L) {
+            if (monitor.takeAbsenceMillis() >= minutes * 60_000L) {
                 onIdle()
                 monitor.touch()
+                monitor.takeAbsenceMillis()
             }
         }
     }

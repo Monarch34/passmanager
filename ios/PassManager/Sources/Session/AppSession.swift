@@ -3,12 +3,7 @@ import PassManagerKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The app's state, which is almost entirely `core:vault`'s state.
-///
-/// What a vault is — opening it, searching it, saving an item, attaching a file — is decided
-/// once in the shared module and used identically here and on Android. This holds the open
-/// session, turns its outcomes into something a screen can render, and decides when to let
-/// go of the key.
+/// The open vault and what the screens show of it. Everything about a vault itself is `core:vault`'s.
 @MainActor
 final class AppSession: ObservableObject {
 
@@ -22,23 +17,21 @@ final class AppSession: ObservableObject {
     @Published private(set) var items: [VaultItem] = []
     @Published var failure: String?
 
-    /// Set while an export or an import is deriving a key. Argon2 at export cost is several
-    /// seconds of deliberate work, so it cannot run on the thread that draws the screen — and
-    /// the screen has to say something while it is not drawing.
+    /// Set while an export, an import or a passphrase change derives its key off the main thread.
     @Published private(set) var busy = false
 
-    /// An export waiting for the user to choose where it goes.
+    /// A sealed export waiting for the user to choose where it goes.
     @Published var pendingExport: Data?
-    /// Attachments the pending export does not carry, because they are damaged on this phone.
+    /// Damaged attachments the pending export does not carry.
     private var attachmentsLeftOut = 0
 
-    /// An import that has been read and previewed, waiting to be agreed to or refused.
+    /// An import that has been read and waits to be agreed to or refused.
     @Published private(set) var pendingImport: ImportReadReady?
 
     private let files = VaultFile()
     private let blobs = BlobStore()
 
-    /// Held only while unlocked. Destroying it is what locking means.
+    /// Held only while unlocked; locking it destroys the key.
     private var session: VaultSession?
 
     var biometricsEnabled: Bool { BiometricVaultKey.isEnabled }
@@ -49,14 +42,10 @@ final class AppSession: ObservableObject {
         phase = VaultFile().exists() ? .locked : .empty
     }
 
-    // MARK: - Opening and closing
-
     func create(passphrase: String) {
         let secret = Secret.companion.ofUtf8(text: passphrase)
         defer { secret.destroy() }
-        // Vault.create writes the file and then opens it by reading it back rather than
-        // assuming, so a vault that cannot be reopened is found now and not later. It throws
-        // only for a passphrase under the core's floor, which the screen has already refused.
+        // Throws only for a passphrase under the core's floor, which the screen has already refused.
         do {
             adopt(try Vault.shared.create(
                 store: files,
@@ -75,8 +64,7 @@ final class AppSession: ObservableObject {
         handle(Vault.shared.unlock(store: files, blobs: blobs, passphrase: secret))
     }
 
-    /// Opens with the key the Keychain holds. The file is still parsed and its body still
-    /// authenticated — this replaces the derivation, not the verification.
+    /// Skips the key derivation, not the verification: the file is still parsed and authenticated.
     func unlockWithBiometrics() {
         switch BiometricVaultKey.load() {
         case .success(let key):
@@ -85,8 +73,7 @@ final class AppSession: ObservableObject {
                 handle(result)
             } else {
                 key.destroy()
-                // A stored key that no longer opens this vault fails every future attempt
-                // while still looking like an option, so it is removed rather than kept.
+                // It would fail every later attempt too.
                 BiometricVaultKey.remove()
                 failure = "The saved key does not open this vault. Use your passphrase."
             }
@@ -97,9 +84,7 @@ final class AppSession: ObservableObject {
 
     func enableBiometrics() {
         guard let session else { return }
-        // useVaultKey is generic, and a generic return crosses the Objective-C bridge as
-        // `Any?`. Rather than cast the result back, the outcome is captured — the block's
-        // parameter is concrete, which is the half that matters.
+        // useVaultKey's result crosses the Objective-C bridge as `Any?`, so the outcome is captured.
         var outcome: Result<Void, BiometricVaultKey.Failure>?
         _ = session.useVaultKey { key in
             outcome = BiometricVaultKey.store(key)
@@ -113,12 +98,11 @@ final class AppSession: ObservableObject {
     }
 
     func lock() {
-        // An export or a half-agreed import is vault contents held outside the vault. Locking
-        // means the key stops existing, and neither may outlive it.
+        // Both hold vault contents outside the vault, and neither may outlive the key.
         discardImport()
         pendingExport = nil
-        // The list goes before the key: locking destroys every secret field the session held
-        // (ADR-0013 §3), and a view still drawing one would read a destroyed field.
+        // Before the key: locking destroys every secret field (ADR-0013 §3), and a view still drawing
+        // one would read it.
         items = []
         session?.lock()
         session = nil
@@ -126,20 +110,17 @@ final class AppSession: ObservableObject {
         phase = .locked
     }
 
-    /// Deletes the vault. The only answer to a forgotten passphrase, and a real one: nothing
-    /// here can open a vault without its key.
+    /// Deletes the vault; nothing here can open one without its key.
     func startOver() {
         session?.lock()
         session = nil
         items = []
         Vault.shared.destroy(store: files, blobs: blobs)
-        // The stored key would otherwise outlive the vault it opens.
+        // It would outlive the vault it opens.
         BiometricVaultKey.remove()
         failure = nil
         phase = .empty
     }
-
-    // MARK: - Editing
 
     func save(_ item: VaultItem) {
         guard let session else { return }
@@ -147,14 +128,6 @@ final class AppSession: ObservableObject {
         items = session.items
     }
 
-    /// Which entries match what was typed.
-    ///
-    /// Asked of the shared session rather than answered here. This used to be a local
-    /// function whose own comment claimed it searched "everything the item holds, secrets
-    /// included" while actually matching a title, a username, an address, a bank name and
-    /// three identity fields — no notes, no passwords, nothing on a card. It also folded case
-    /// with `lowercased()`, which turns İ into an i and a combining dot and so fails to match
-    /// exactly the alphabet this application's first users type in.
     func search(_ query: String) -> [VaultItem] {
         guard let session, !session.isLocked else { return [] }
         return session.search(query: query)
@@ -166,17 +139,14 @@ final class AppSession: ObservableObject {
         items = session.items
     }
 
-    // MARK: - Attachments
-
     func attachments(of item: VaultItem) -> [Attachment] {
         session?.attachments(itemId: item.id) ?? []
     }
 
-    /// Seals a file the user picked onto an item. The vault itself is untouched.
+    /// Seals a picked file onto an item.
     func attach(_ url: URL, to item: VaultItem) {
         guard let session else { return }
-        // A file handed over by the document picker lives outside this app's sandbox, so it
-        // has to be opened under a security scope that is given back afterwards.
+        // A picked file is outside the sandbox and is only readable inside this scope.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
@@ -189,8 +159,7 @@ final class AppSession: ObservableObject {
             return
         }
 
-        // Made before the bytes are sealed away, because afterwards making one would mean
-        // decrypting the whole attachment again just to draw a row.
+        // Before sealing: afterwards it would mean decrypting the attachment again.
         let thumbnail = Thumbnails.of(data)
         let content = Secret.companion.adopt(bytes: data.kotlinBytes)
         defer { content.destroy() }
@@ -204,18 +173,13 @@ final class AppSession: ObservableObject {
         )
     }
 
-    /// Decrypts an attachment so it can be drawn.
-    ///
-    /// The result is `Data` because every decoder on this platform takes `Data` and nothing
-    /// takes a `Secret`. The secret is destroyed the moment its bytes have been copied out,
-    /// so what remains is the one copy the viewer is showing — and it is never written down:
-    /// no temporary file, no cache, no handing the document to another application.
+    /// Decrypts an attachment for the viewer. It is `Data` because no decoder takes a `Secret`; it must
+    /// never be written to a file or handed to another application.
     func openAttachment(_ id: String) -> Data? {
         guard let session, let secret = session.openAttachment(id: id) else { return nil }
         defer { secret.destroy() }
         var data: Data?
-        // reveal borrows the live array rather than copying it, which for a five-megabyte
-        // scan is the difference between one copy and three.
+        // Borrows the live array rather than copying it.
         _ = secret.reveal { bytes in
             data = bytes.swiftData
             return nil
@@ -224,21 +188,15 @@ final class AppSession: ObservableObject {
     }
 
 
-    // MARK: - Leaving the device, and coming back
-
-    /// Replaces the passphrase, keeping every other way in.
-    ///
-    /// The current one is required even though the vault is open: an unlocked phone left on a
-    /// desk must not be enough to lock its owner out. Verifying it costs a full derivation,
-    /// which is why this runs off the main thread like the other two.
+    /// Asks for the current passphrase although the vault is open: an unlocked phone left on a desk
+    /// must not be enough to lock its owner out.
     func changePassphrase(current: String, next: String, onChanged: @escaping (Bool) -> Void) {
         guard let session else { return }
         busy = true
         let a = Secret.companion.ofUtf8(text: current)
         let b = Secret.companion.ofUtf8(text: next)
         DispatchQueue.global(qos: .userInitiated).async {
-            // Throws only for a new passphrase under the core's floor, before anything is
-            // derived or written; the screen has already refused one.
+            // Throws only for a new passphrase under the core's floor, before anything is written.
             let changed: Bool
             let refusal: String?
             do {
@@ -263,17 +221,12 @@ final class AppSession: ObservableObject {
     }
 
     /// Seals the whole vault into one file under a passphrase chosen now.
-    ///
-    /// The Kotlin session is not bound to any actor, so the derivation runs on a background
-    /// queue and only the result crosses back to the main one. Doing it in place would freeze
-    /// the app for as long as the Argon2 parameters are worth.
     func export(passphrase: String) {
         guard let session else { return }
         busy = true
         let secret = Secret.companion.ofUtf8(text: passphrase)
         DispatchQueue.global(qos: .userInitiated).async {
-            // Throws only for a passphrase under the core's floor, which the screen has already
-            // refused; nothing is sealed in that case.
+            // Throws only for a passphrase under the core's floor, before anything is sealed.
             let data: Data?
             let leftOut: Int
             let refusal: String?
@@ -303,8 +256,7 @@ final class AppSession: ObservableObject {
         }
     }
 
-    /// The export was saved, or given up. One saved short of an attachment says so here
-    /// (R-EXPORT-01): the file itself is whole and never will.
+    /// Says so when attachments were left out: the file itself never will (R-EXPORT-01).
     func exportFinished(saved: Bool) {
         pendingExport = nil
         guard saved, attachmentsLeftOut > 0 else { return }
@@ -313,7 +265,7 @@ final class AppSession: ObservableObject {
             : "The export was saved without \(attachmentsLeftOut) damaged attachments that can't be read."
     }
 
-    /// Reads a file far enough to say what importing it would do, and does none of it.
+    /// Says what importing the file would do, and changes nothing.
     func readImport(_ file: Data, passphrase: String) {
         guard let session else { return }
         busy = true
@@ -357,23 +309,17 @@ final class AppSession: ObservableObject {
             failure = "This file is missing attachments it says it carries, so importing it "
                 + "would quietly lose them. Use an unaltered copy."
         case let asked as ImportReadNeedsConsent:
-            // ADR-0010 §5. The question the phone and the desktop ask comes to iOS in F7;
-            // until then such a file is refused with the reason, nothing derived.
+            // iOS cannot ask about a costly file yet (ADR-0010 §5), so it refuses one before
+            // anything is derived.
             failure = "This file asks for a slower unlock than this app's exports "
                 + "(\(asked.cost.memoryKib / 1024) MB, \(asked.cost.iterations) passes). "
                 + "This version cannot open it."
         default:
-            // Wrong passphrase and an edited file are one outcome here for the same reason
-            // they are one outcome on unlock.
+            // An edited file ends here too: see `handle`.
             failure = "That passphrase does not open this file."
         }
     }
 
-    /// What the file actually is, as far as the system will say.
-    ///
-    /// The first version of this recorded `application/octet-stream` for everything, which
-    /// made every attachment it stored unviewable by type. Those are still readable — the
-    /// shared classifier looks at the bytes first — but recording the truth costs one line.
     private static func mimeType(of url: URL) -> String {
         let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)
             ?? UTType(filenameExtension: url.pathExtension)
@@ -383,8 +329,6 @@ final class AppSession: ObservableObject {
     func deleteAttachment(_ id: String) {
         session?.deleteAttachment(id: id)
     }
-
-    // MARK: - Internals
 
     private func handle(_ result: UnlockResult) {
         switch result {
@@ -399,16 +343,14 @@ final class AppSession: ObservableObject {
         case is UnlockResultNoVault:
             phase = .empty
         default:
-            // Wrong passphrase and a tampered file are one outcome, and saying so is the
-            // point: claiming to know which would tell an attacker whether their forgery
-            // was structurally correct.
+            // A wrong passphrase and a tampered file are one outcome: telling them apart would tell
+            // an attacker whether a forgery was structurally correct.
             failure = "That passphrase does not open this vault."
         }
     }
 
     private func adopt(_ opened: VaultSession) {
-        // Files left by an interrupted delete are inert, but they are still the user's data
-        // sitting on disk with nothing pointing at them. Cleared once, here.
+        // An interrupted delete leaves files that nothing points at.
         opened.sweepOrphanedAttachments()
         session = opened
         items = opened.items

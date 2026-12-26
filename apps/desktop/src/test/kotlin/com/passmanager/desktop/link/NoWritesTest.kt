@@ -18,16 +18,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-/**
- * Invariant I1 of ADR-0001, observed rather than asserted: a whole session — pairing, the
- * list, a password onto the clipboard, a whole entry on its page, lock — runs through the
- * same [LinkSessionModel] the window uses, with a data directory and a preferences node
- * watched throughout. Neither gains a byte.
- *
- * The property holds by construction (nothing on the agent path has a file or a preferences
- * API), and this test is what turns "by construction" into something CI checks after every
- * change: a future cache, log line or "remember the last phone" feature fails here.
- */
+/** A whole session through the window's own model, with the data directory and the preferences watched. */
 class NoWritesTest {
 
     @Test

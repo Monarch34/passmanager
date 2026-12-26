@@ -17,7 +17,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A vault whose file goes bad, with a second one beside it. */
 class VaultKeptTwiceTest {
 
     private val cheap = Argon2Parameters(memoryKib = VaultDescriptor.MinMemoryKib, iterations = 1, parallelism = 1)
@@ -42,7 +41,6 @@ class VaultKeptTwiceTest {
         payload = ItemPayload.Note(title = title, notes = SecretText.Empty),
     )
 
-    /** A vault with an entry in it, open. */
     private fun vault(): VaultSession = Secret.ofUtf8(TestPassphrase)
         .use { Vault.create(store, blobs, it, cheap, freshness) }
         .apply { save(note("Passport")) }

@@ -8,14 +8,7 @@ import com.passmanager.desktop.tools.scenarios
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/**
- * Every screen, both themes, both widths, composed and drawn once.
- *
- * This is not a pixel test. It asserts two things a renderer can: that composing each state
- * of the application throws nothing — a missing `remember` key, a `weight` outside a Row, an
- * exhaustive `when` that is not — and that something was actually painted, so a screen that
- * silently composed to nothing fails rather than passes.
- */
+/** No pixel test: every screen, theme and size must compose without an exception and paint something. */
 class ScreensRenderTest {
 
     @Test
@@ -39,7 +32,7 @@ class ScreensRenderTest {
         assertTrue(problems.isEmpty(), problems.joinToString("\n"))
     }
 
-    /** Counts distinct colours on a coarse grid; a blank or single-colour frame has one. */
+    /** On a coarse grid; a blank frame has one colour. */
     private fun distinctColours(image: org.jetbrains.skia.Image): Int {
         val pixels = image.toComposeImageBitmap().toPixelMap()
         val seen = HashSet<Int>()

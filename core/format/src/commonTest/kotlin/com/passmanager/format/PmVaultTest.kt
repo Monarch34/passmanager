@@ -15,17 +15,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The container, end to end, on every target.
- *
- * Running these in `commonTest` rather than per platform is the point: a vault written on a
- * phone has to open on a desktop and on iOS, and the only way to know that is to run the
- * same round trip on all three. A test that passes only where it was written proves nothing
- * about the property the format exists to provide.
- */
 class PmVaultTest {
 
-    /** Cheap on purpose: the container is under test, and Argon2 has its own vectors. */
+    /** Cheap: the container is under test, not Argon2. */
     private val cheap = Argon2Parameters(memoryKib = 16384, iterations = 1, parallelism = 1)
 
     private fun sampleContents() = VaultContents(
@@ -96,11 +88,6 @@ class PmVaultTest {
         assertEquals("33333333-3333-4333-8333-333333333333", bank.cardIds.single().value)
     }
 
-    /**
-     * No password, no note and no account number may appear anywhere in the file. The whole
-     * point of the container, stated as the only test that would catch a writer that framed
-     * the plaintext instead of the ciphertext.
-     */
     @Test
     fun `R-VAULT-02 nothing secret survives into the file`() {
         val (bytes, _) = sealAndParse()
@@ -108,7 +95,7 @@ class PmVaultTest {
         for (secret in listOf("correct horse battery staple", "hunter2", "hunter1", "TR000000000000", "recovery code 4821")) {
             assertTrue(!text.contains(secret), "the file contains \"$secret\" in the clear")
         }
-        // The title is inside the seal too — only the descriptor is meant to be readable.
+        // The title is inside the seal too.
         assertTrue(!text.contains("GitHub"), "an item title leaked into the file")
     }
 
@@ -130,12 +117,6 @@ class PmVaultTest {
         assertIs<VaultOpen.Unopenable>(sealed.openWithPassphrase(Secret.ofUtf8("wrong")))
     }
 
-    /**
-     * The failure this format exists to tell apart. A file cut short is provably damaged
-     * without a key, so it must never come back as "your passphrase is wrong" — which is
-     * what version 1 had to say, because GCM cannot distinguish the two and nothing else
-     * was checking.
-     */
     @Test
     fun `R-VAULT-05 a truncated file is damaged and never a wrong passphrase`() {
         val (bytes, _) = sealAndParse()
@@ -149,14 +130,20 @@ class PmVaultTest {
         }
     }
 
-    /**
-     * Any edit inside the sealed region must fail, and any edit to the descriptor must fail
-     * too — that is what makes it associated data rather than merely a header.
-     */
+    @Test
+    fun `R-VAULT-12 a file whose wrap slot is longer than any slot may be is damaged`() {
+        val (bytes, _) = sealAndParse()
+        val slotStart = VaultDescriptor.Size + 1
+        val tooLong = 4097
+        val file = bytes.copyOf(slotStart) + byteArrayOf(1, (tooLong shr 8).toByte(), tooLong.toByte()) +
+            ByteArray(tooLong) + bytes.copyOfRange(slotStart, bytes.size)
+        assertIs<VaultParse.Damaged>(PmVault.parse(file))
+    }
+
     @Test
     fun `R-VAULT-03 editing the file makes it unopenable`() {
         val (bytes, _) = sealAndParse()
-        // The version integers and the salt: readable, and covered by the body's tag.
+        // Schema, minSchema and salt: readable, and covered by the body's tag.
         for (index in intArrayOf(5, 7, 15, 20, 30)) {
             val altered = bytes.copyOf()
             altered[index] = (altered[index].toInt() xor 1).toByte()
@@ -168,14 +155,13 @@ class PmVaultTest {
                 )
             }
         }
-        // Deep inside the body ciphertext.
+        // Inside the body's ciphertext.
         val altered = bytes.copyOf()
         altered[bytes.size - 20] = (altered[bytes.size - 20].toInt() xor 1).toByte()
         val parse = assertIs<VaultParse.Sealed>(PmVault.parse(altered))
         assertIs<VaultOpen.Unopenable>(parse.openWithPassphrase(Secret.ofUtf8("open sesame")))
     }
 
-    /** Changing the recorded cost changes the derived key, so it cannot be quietly lowered. */
     @Test
     fun `R-VAULT-04 lowering the recorded cost does not open the vault`() {
         val (bytes, _) = sealAndParse()
@@ -192,7 +178,6 @@ class PmVaultTest {
         assertIs<VaultParse.NotAVault>(PmVault.parse("not a vault at all, just text".encodeToByteArray()))
         assertIs<VaultParse.NotAVault>(PmVault.parse(ByteArray(4) { 'P'.code.toByte() }))
         assertIs<VaultParse.NotAVault>(PmVault.parse(ByteArray(0)))
-        // Right magic, nothing behind it: that one really is a damaged vault.
         assertIs<VaultParse.Damaged>(PmVault.parse(VaultDescriptor.Magic.copyOf(20)))
     }
 
@@ -209,24 +194,17 @@ class PmVaultTest {
         assertIs<VaultParse.Unsupported>(PmVault.parse(unknownContainer))
     }
 
-    /**
-     * A newer writer may add fields a reader must ignore, and those still open here — that
-     * is what `schema` moving without `minSchema` means.
-     */
     @Test
     fun `a newer schema still opens when minSchema allows it`() {
         val (bytes, _) = sealAndParse()
         val newer = bytes.copyOf()
         newer.putU16(5, VaultDescriptor.Schema + 5) // schema only
-        // The descriptor is associated data, so editing it must break the tag rather than
-        // being tolerated. Proving it is refused is the point: a reader cannot be tricked
-        // into opening a file whose declared meaning was changed.
+        // It parses, but the descriptor is associated data, so the edit breaks the body's tag.
         val parse = assertIs<VaultParse.Sealed>(PmVault.parse(newer))
         assertEquals(VaultDescriptor.Schema + 5, parse.descriptor.schema)
         assertIs<VaultOpen.Unopenable>(parse.openWithPassphrase(Secret.ofUtf8("open sesame")))
     }
 
-    /** Two vaults of the same contents must differ: fresh salt, fresh key, fresh nonces. */
     @Test
     fun `two vaults of the same contents share no bytes past the magic`() {
         val first = PmVault.create(sampleContents(), Secret.ofUtf8("same"), cheap)
@@ -238,10 +216,6 @@ class PmVaultTest {
         )
     }
 
-    /**
-     * The biometric and keystore unlock paths take the vault key directly, without a
-     * passphrase ever existing.
-     */
     @Test
     fun `the vault key opens the body on its own`() {
         val (_, sealed) = sealAndParse()
@@ -253,7 +227,6 @@ class PmVaultTest {
         assertNull(sealed.openWithVaultKey(Secret.random(32)), "a random key opened the vault")
     }
 
-    /** The file's length is readable without a key; it may tell a 64 KiB step and nothing finer. */
     @Test
     fun `R-VAULT-18 a few entries more or less do not change the size of the file`() {
         val empty = PmVault.create(VaultContents(), Secret.ofUtf8("p"), cheap)
@@ -271,7 +244,6 @@ class PmVaultTest {
         assertEquals(large.items, opened.contents.items)
     }
 
-    /** Written, it would replace a vault that opens with one the reader calls damaged. */
     @Test
     fun `R-VAULT-10 a body larger than the reader takes is refused before there is a file`() {
         val mebibyte = SecretText.of("n".repeat(1024 * 1024))
@@ -312,8 +284,6 @@ class PmBlobRewrapTest {
             content.toList(),
             assertNotNull(PmBlob.readContent(to, moved)).toByteArray().toList(),
         )
-        // The old key must not open the moved copy, or an export would carry a door back to
-        // the vault it came from.
         assertNull(PmBlob.readContent(from, moved))
     }
 
@@ -326,9 +296,7 @@ class PmBlobRewrapTest {
         val moved = assertNotNull(PmBlob.rewrap(from, to, original))
 
         assertEquals(original.size, moved.size)
-        // Magic, container and identifier, then sixty bytes of wrapped key, then everything
-        // else byte for byte. Re-encrypting the content instead would be correct and would
-        // cost the whole file.
+        // Magic, container and id; then the 60-byte wrapped key; then the rest, byte for byte.
         assertEquals(original.copyOfRange(0, 21).toList(), moved.copyOfRange(0, 21).toList())
         assertEquals(original.copyOfRange(81, original.size).toList(), moved.copyOfRange(81, moved.size).toList())
     }

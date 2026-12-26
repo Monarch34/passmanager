@@ -13,8 +13,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
 }
 
-// Test-only code shared by the core modules' commonTest. Tests on iOS cannot read files, so
-// fixtures/ is compiled in as bytes, next to the fuzz settings (ADR-0008 §1).
+// Test-only code for the core modules' commonTest. iOS tests cannot read files, so fixtures/ is compiled in as bytes.
 abstract class GenerateTestData : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -74,7 +73,7 @@ val generateTestData = tasks.register<GenerateTestData>("generateTestData") {
     outputDir = layout.buildDirectory.dir("generated/testData/kotlin")
 }
 
-// Android lint reads the generated source folder without knowing which task writes it.
+// Lint reads the generated sources without declaring the task that writes them.
 tasks.configureEach {
     if ("Lint" in name || name.startsWith("lint")) dependsOn(generateTestData)
 }
@@ -102,7 +101,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateTestData)
             dependencies {
-                // Reseal seals plaintext the way the files do; Secret is in its signature.
+                // `api`: Secret is in Reseal's signature.
                 api(project(":core:crypto"))
             }
         }

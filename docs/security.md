@@ -9,27 +9,33 @@
 |---|---|
 | **The vault** | Encrypted with AES-256-GCM. The key comes from your passphrase through Argon2id (64 MiB of memory, three passes), which makes every guess expensive |
 | **Unlocking** | Your passphrase, or your fingerprint or face through a key in the phone's secure hardware |
-| **Locking** | Leaving the app or turning the screen off locks the vault and erases its key from memory |
+| **Locking** | Leaving the app or turning the screen off locks the vault and erases its key from memory. It stays open only while you choose a file for the app |
 | **The clipboard** | A copied password is marked as sensitive and cleared after 30 seconds |
 | **The phone's screen** | Screenshots and screen recording are blocked, and so are taps made through another app's overlay |
 | **The computer** | An encrypted connection (Noise, X25519) set up from the QR code. The computer stores nothing it receives |
-| **Autofill** | Works only in the real Chrome and on secure pages, offers only the logins of that exact site, and unlocks the vault anew each time |
-| **The Internet** | Never used. No account, no telemetry, no icons fetched from websites |
+| **Autofill** | Works only in the real Chrome and on secure pages, offers only the logins of that exact site, warns before it fills one you searched for from another site, and unlocks the vault anew each time |
+| **The internet** | Never used. No account, no telemetry, no icons fetched from websites |
 
 ## What it cannot do
 
 - Protect you from a phone or computer that is already compromised while you use it. Malware on the computer
-  can read the names of your entries and what you have just asked for, though not the rest of the vault.
+  can read the names, usernames and web addresses of your entries and whatever the phone sends. For the rest it
+  has to ask the phone, and you can refuse. With **Send without asking** on, it can take up to 20 passwords in
+  that session.
 - Take back a password once it is in a web page or in another app.
 - Open a vault without its passphrase.
 
 ## Permissions on the phone
+
+Android asks you only about the camera and, on Android 17 and newer, nearby devices, both when you first pair a
+computer.
 
 | Permission | Why |
 |---|---|
 | Camera | To scan the computer's QR code |
 | Network, nearby devices | To reach the paired computer. No other connection is made |
 | Biometrics | To unlock with a fingerprint or face |
+| Hide overlays | To keep other apps from drawing over PassManager |
 
 ## Checking a download
 

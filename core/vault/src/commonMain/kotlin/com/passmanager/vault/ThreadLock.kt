@@ -1,11 +1,9 @@
 package com.passmanager.vault
 
 /**
- * The in-process half of ADR-0006's two locks. Reentrant, so an operation that holds it can
- * call another that takes it.
+ * The in-process half of ADR-0006's two locks. Must be reentrant.
  *
- * An interface and a factory rather than ADR-0006's `expect class`: an expect class is still a
- * beta feature, and its warning is an error in this module.
+ * Not an `expect class`: that is still a beta feature, and its warning is an error here.
  */
 internal interface ThreadLock {
     fun lock()

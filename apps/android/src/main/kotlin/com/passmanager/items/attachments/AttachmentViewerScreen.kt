@@ -93,67 +93,33 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
 /**
- * An attachment, on screen, decrypted for exactly as long as it is being looked at.
- *
- * ### Nothing is written out to show it
- *
- * The decrypted bytes exist in one place, for as long as one attachment takes to decode, and
- * never on this screen (AttachmentPreview.kt). No temporary file, no cache copy, no handing the document to another application —
- * an image is decoded from the array, and a PDF is rendered through a descriptor backed by
- * anonymous memory. The cost of that choice is the honest message at the bottom of this file:
- * what cannot be drawn here is not shown at all.
- *
- * ### Why this is not a dialog
- *
- * `FLAG_SECURE` is a property of a window, and a Compose `Dialog` is its own window. Shown
- * that way, the one screen in the application displaying a scan of someone's passport would
- * be the one screen a screenshot could capture. It is ordinary content in the activity's own
- * window instead.
- *
- * A bitmap on the screen is still plaintext in memory that nothing can wipe — that is what
- * drawing something means. What is avoided is a second copy that outlives the looking.
+ * The decrypted bytes are never written out and never reach this screen (AttachmentPreview.kt). Not a dialog,
+ * whose window would lack `FLAG_SECURE`.
  */
 @Composable
 internal fun AttachmentViewerScreen(
     attachment: Attachment,
-    // What to draw, decoded: from the vault for a saved file, from the editor's hands for one
-    // picked and not yet saved (R-ATTACH-06). Called off the thread that draws.
+    // Called off the main thread. From the vault for a saved file, from the editor for one that is not (R-ATTACH-06).
     preview: () -> Preview,
     onBack: () -> Unit,
-    // Injectable for the same reason as the view model's: the render harness needs the
-    // decode finished before it draws, not on a thread it would have to wait for.
+    // The render harness needs the decode finished before it draws.
     decoding: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val decoded by produceState<Preview>(Preview.Loading, attachment.id) {
-        // Decrypting five megabytes is not main-thread work (R-FLOW-06), and neither is
-        // decoding a photograph or parsing a PDF. The decrypted bytes stay with the state
-        // holder, which destroys them once decoded (AttachmentPreview.kt).
         value = withContext(decoding) { preview() }
     }
 
-    // Read into a local before the effect, and this is not a style preference.
-    //
-    // `decoded` is a delegated read of the state, so a lambda mentioning it evaluates it when
-    // the lambda runs — and `onDispose` runs *after* the state has already moved on. Written
-    // as `DisposableEffect(decoded) { onDispose { decoded... } }`, the disposal of the
-    // Loading effect closed the document that had just replaced it, and the list crashed on
-    // the next line with "Document already closed". Capturing the value fixes the effect to
-    // the object it is actually responsible for.
-    // Back closes the attachment and nothing else (R-ATTACH-03). The viewer is drawn in place of
-    // the entry or the editor rather than as a screen of its own, so without this the phone's
-    // back went to whatever answered next: the route stack, which closed the entry too, or
-    // the editor, which left itself.
+    // Without this Back would close the entry or the editor behind this too (R-ATTACH-03).
     BackHandler(onBack = onBack)
 
+    // A local, because `onDispose` runs after `decoded` has moved on: read there, it closed the next document.
     val shown = decoded
     DisposableEffect(shown) {
-        // The descriptor it holds is the last reference to the anonymous memory the document
-        // lives in, so closing it is what frees the plaintext.
+        // Frees the plaintext.
         onDispose { (shown as? Preview.Document)?.close() }
     }
 
     Column(Modifier.fillMaxSize().dimUnderButtons()) {
-        // Of two scans with long names, the end is what tells them apart, as in the entry's list.
         TopBar(
             attachment.filename.ifEmpty { "Attachment" },
             onBack,
@@ -181,10 +147,6 @@ internal fun AttachmentViewerScreen(
     }
 }
 
-/**
- * What the file is, in words a person reads: "DOCX file" rather than
- * `application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
- */
 private fun kindOf(attachment: Attachment): String {
     val extension = attachment.filename.substringAfterLast('.', "")
     return if (extension.isNotEmpty() && extension.length <= 5 && extension.all { it.isLetterOrDigit() }) {
@@ -194,24 +156,17 @@ private fun kindOf(attachment: Attachment): String {
     }
 }
 
-/**
- * The image, fitted to the screen and then movable.
- *
- * Pinch and drag rather than a fixed fit, because the reason to attach a photograph of a
- * document to a password entry is usually a number printed small on it. It grows about the
- * fingers or the double tap, and stops at its own edges, as a document does.
- */
 @Composable
 private fun ZoomableImage(image: ImageBitmap, filename: String) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
-    /** Draws the picture at [next] with what was under [at] kept there, then moved by [pan]. */
+    /** Keeps what was under [at] there, then moves it by [pan]. */
     fun PointerInputScope.zoomTo(next: Float, at: Offset, pan: Offset = Offset.Zero) {
         val change = next / scale
         val moved = (at - size.toSize().center) * (1 - change) + offset * change + pan
         val fit = next * minOf(size.width / image.width.toFloat(), size.height / image.height.toFloat())
-        // Nothing while it fits: it belongs in the middle.
+        // None while it fits: it belongs in the middle.
         val roomX = ((image.width * fit - size.width) / 2).coerceAtLeast(0f)
         val roomY = ((image.height * fit - size.height) / 2).coerceAtLeast(0f)
         offset = Offset(moved.x.coerceIn(-roomX, roomX), moved.y.coerceIn(-roomY, roomY))
@@ -220,8 +175,6 @@ private fun ZoomableImage(image: ImageBitmap, filename: String) {
 
     Image(
         bitmap = image,
-        // A screen reader has nothing else to go on here: the picture is the whole screen,
-        // and its name is the only thing about it this application knows.
         contentDescription = filename.ifEmpty { "Attachment" },
         contentScale = ContentScale.Fit,
         modifier = Modifier
@@ -243,26 +196,10 @@ private fun ZoomableImage(image: ImageBitmap, filename: String) {
 }
 
 /**
- * The document, one page per row, each drawn only once it is scrolled to, and zoomable: two
- * fingers pinch it larger or smaller, and a double tap zooms in on the place tapped, or back out.
+ * A page is drawn once it is scrolled to, at the screen's width. Zoomed in and at rest, only the part on the
+ * screen is drawn again, sharp ([PageSource.renderPart]): never more than a screenful on top of that.
  *
- * A rendered page is a full-size bitmap; rendering all of a fifty-page statement at once would
- * cost hundreds of megabytes for the sake of pages nobody is looking at.
- *
- * ### Sharp when zoomed, without the memory of a huge page
- *
- * Each page is drawn once, at the screen's width. Zoomed in, that drawing would only be
- * stretched; drawing whole pages at the zoomed size instead would cost memory in proportion to
- * the square of the zoom. So once the page stops moving, the part of it that is on the screen,
- * and only that part, is drawn again at the zoomed size over the stretched one
- * ([PageSource.renderPart]). However far in, that is never more than a screenful.
- *
- * ### How a zoom is held
- *
- * While fingers are on the glass the change is only drawn, as a layer scaled about the point
- * between them, which keeps it smooth. When they lift it is laid out: the pages take their new
- * width, the list keeps the same place under the fingers, and what is on screen is drawn sharp.
- * Zoomed in, one finger moves the pages sideways as well as up and down.
+ * A pinch only scales the layer, which keeps it smooth; it is laid out when the fingers lift.
  */
 @Composable
 internal fun PdfPages(pdf: PageSource, decoding: CoroutineDispatcher) {
@@ -303,12 +240,6 @@ internal fun PdfPages(pdf: PageSource, decoding: CoroutineDispatcher) {
     }
 }
 
-/**
- * One page: drawn whole at the screen's width, and, zoomed in, the part of it on the screen drawn
- * again at the page's laid-out size on top. That part is placed in the page's own pixels, so it
- * moves with the page; what scrolls into view is the stretched drawing until the page stops and
- * that part is drawn sharp too.
- */
 @Composable
 private fun PdfPage(pdf: PageSource, index: Int, baseWidth: Int, zoom: PageZoom, decoding: CoroutineDispatcher) {
     val page by produceState<ImageBitmap?>(null, index, baseWidth) {
@@ -316,7 +247,7 @@ private fun PdfPage(pdf: PageSource, index: Int, baseWidth: Int, zoom: PageZoom,
     }
     val rendered = page
     if (rendered == null) {
-        // Reserves roughly a page of height so the list does not jump as each one finishes drawing.
+        // About a page of height, so that the list does not jump as each one finishes drawing.
         Box(
             Modifier
                 .fillMaxWidth()
@@ -373,13 +304,11 @@ private fun PdfPage(pdf: PageSource, index: Int, baseWidth: Int, zoom: PageZoom,
     }
 }
 
-/** The part of a page that is on the screen, and how wide the whole page was laid out. */
+/** [part] is in the page's own pixels. */
 private data class Visible(val part: IntRect, val pageWidth: Int)
 
-/** A part of a page drawn at the size it is laid out at. */
 private class SharpPart(val image: ImageBitmap, val at: IntRect, val pageWidth: Int)
 
-/** Where [page] is cut by the edges of what shows it, in its own pixels. */
 private fun visiblePart(page: LayoutCoordinates): Visible {
     val root = page.findRootCoordinates()
     val shown = page.boundsInRoot()
@@ -388,22 +317,18 @@ private fun visiblePart(page: LayoutCoordinates): Visible {
     return Visible(IntRect(from, to).intersect(IntRect(IntOffset.Zero, page.size)), page.size.width)
 }
 
-/**
- * How far a document is zoomed: as laid out ([scale], [offsetX]), and as drawn while a pinch is
- * still under way ([gesture], [shiftX], [shiftY]), which [settle] turns into a layout.
- */
+/** [scale] and [offsetX] are laid out; [gesture] and the shifts are only drawn, until [settle] lays them out. */
 private class PageZoom {
-    /** The width pages are laid out at, in screen widths: 1 fits a page to the screen. */
+    /** In screen widths: 1 fits a page to the screen. */
     var scale by mutableFloatStateOf(1f)
 
-    /** How far zoomed pages are moved sideways: 0 or less, never past either edge. */
+    /** 0 or less, never past either edge. */
     var offsetX by mutableFloatStateOf(0f)
 
     var gesture by mutableFloatStateOf(1f)
     var shiftX by mutableFloatStateOf(0f)
     var shiftY by mutableFloatStateOf(0f)
 
-    /** Scales what is drawn by [by] about [centroid], and moves it by [pan]. */
     fun pinch(by: Float, pan: Offset, centroid: Offset) {
         val next = (gesture * by).coerceIn(1f / scale, MaxZoom / scale)
         val change = next / gesture
@@ -412,10 +337,7 @@ private class PageZoom {
         gesture = next
     }
 
-    /**
-     * Lays out what a pinch drew: pages at the new width, the list scrolled and the pages moved
-     * sideways so that what was under the fingers stays there.
-     */
+    /** Lays out what a pinch drew, keeping what was under the fingers there. */
     fun settle(list: LazyListState, viewWidth: Float) {
         val target = (scale * gesture).let { if (it < SnapToFit) 1f else it.coerceAtMost(MaxZoom) }
         val change = target / scale
@@ -430,7 +352,6 @@ private class PageZoom {
         shiftY = 0f
     }
 
-    /** A double tap: in to [DoubleTapZoom] on the place tapped, or back out to fit. */
     fun toggle(at: Offset, list: LazyListState, viewWidth: Float) {
         val change = (if (scale > 1f) 1f else DoubleTapZoom) / scale
         gesture = change
@@ -439,17 +360,14 @@ private class PageZoom {
         settle(list, viewWidth)
     }
 
-    /** One finger, zoomed in: the pages follow it sideways; the list follows it up and down. */
     fun slide(dx: Float, viewWidth: Float) {
         offsetX = (offsetX + dx).coerceIn(-(viewWidth * scale - viewWidth), 0f)
     }
 }
 
 /**
- * Two fingers zoom and move the document. One finger is the list's to scroll up and down, and is
- * only read here for how far it moves sideways, so a zoomed page can be moved in any direction.
- *
- * Read before the list sees the touch, so that a pinch is not also taken for a scroll.
+ * One finger is read only for how far it moves sideways: up and down is the list's. In the initial pass, before
+ * the list sees the touch, so that a pinch is not also taken for a scroll.
  */
 private suspend fun PointerInputScope.pinchAndSlide(zoom: PageZoom, list: LazyListState, viewWidth: Float) {
     awaitEachGesture {
@@ -481,7 +399,7 @@ private fun Words(words: Preview.Words) {
     ) {
         Text(
             words.text,
-            // Filled, as whoever wrote the file expects: evening the lines out is for our own sentences.
+            // Filled, as whoever wrote the file expects: balanced lines are for our own sentences.
             style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Simple),
             fontFamily = FontFamily.Monospace,
         )
@@ -499,20 +417,16 @@ private fun Unavailable(shown: Preview.Unavailable, kind: String) {
     PanelEmptyState(glyph = Glyphs.HIDE, title = shown.reason, body = listOfNotNull(kind, shown.why).joinToString(". "))
 }
 
-/** Rendering wider than this serves nothing and costs memory in proportion. */
+/** In pixels. Wider costs memory in proportion and shows no more. */
 private const val MaxPageWidth = 2048
 
-/** As far in as a page zooms: small print on a scanned statement, at a phone's width. */
 private const val MaxZoom = 5f
 
-/** A photograph has no second drawing to sharpen it, and may hold a number printed small. */
 private const val MaxPictureZoom = 8f
 
-/** Where a double tap zooms to: a column of an A4 page across the screen. */
 private const val DoubleTapZoom = 2.5f
 
 /** A pinch that ends this close to fitting the screen fits it, rather than a hair wider. */
 private const val SnapToFit = 1.05f
 
-/** How long a zoomed page has to be still before what is on screen is drawn sharp. */
 private const val SharpAfterMs = 150L

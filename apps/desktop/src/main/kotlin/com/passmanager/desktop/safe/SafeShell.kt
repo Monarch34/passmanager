@@ -23,10 +23,8 @@ import com.passmanager.desktop.safe.unlock.LockScreen
 import com.passmanager.desktop.ui.components.ConfirmSheet
 import com.passmanager.desktop.ui.components.SectionFootnote
 
-/** Below this width the list and the detail take turns; at or above it they sit side by side. */
 val TwoPaneMinWidth = Metrics.Layout.EXPANDED.dp
 
-/** The local safe: its gates, then its list and panes. Each is handed the holder of its own feature. */
 @Composable
 fun SafeShell(safe: SafeModel) {
     when (safe.phase) {
@@ -38,18 +36,13 @@ fun SafeShell(safe: SafeModel) {
     }
 }
 
-/** The safe's part of the settings page: what can be done with it, once it is open. */
 @Composable
 fun SafeSettingsSection(safe: SafeModel) {
     if (safe.isOpen) SafeSettings(safe.settings)
     else SectionFootnote("Open the safe to change its passphrase, or to export or restore a backup.")
 }
 
-/**
- * The list and what is open in it: side by side when there is room for [both], and otherwise the one
- * the owner is at. One arrangement and not two, so that an editor keeps its caret and its place when
- * the window is made narrower or wider (R-DESKTOP-41).
- */
+/** One arrangement for both widths, so that an editor keeps its caret when the window is resized. */
 @Composable
 private fun Panes(safe: SafeModel, both: Boolean) {
     val navigation = safe.navigation
@@ -62,8 +55,6 @@ private fun Panes(safe: SafeModel, both: Boolean) {
                 selectedId = navigation.selectedId,
                 onOpen = { safe.leaveFor { navigation.open(it.id.value) } },
                 onAdd = { safe.leaveFor { navigation.route = SafeRoute.Edit(null) } },
-                // Beside a page the index sits on a quieter fill than it, the way a desk's own
-                // windows set a sidebar apart without drawing a box round it.
                 modifier = if (both) {
                     Modifier.width(ListPaneWidth).background(MaterialTheme.colorScheme.surfaceContainerLow)
                 } else {
@@ -114,7 +105,7 @@ private fun RoutePane(safe: SafeModel, showBack: Boolean) {
             if (item == null) {
                 NothingSelectedPane(hasEntries = entries.items.isNotEmpty())
             } else {
-                // Its own pane for each entry: what was shown or scrolled in one is not carried to the next.
+                // A pane of its own for each entry, so nothing shown in one carries to the next.
                 key(item.id) {
                     ItemDetailPane(
                         model = entries,
@@ -130,11 +121,11 @@ private fun RoutePane(safe: SafeModel, showBack: Boolean) {
     }
 }
 
-/** Does [go], once the owner has let go of what is typed in an open editor. What is being saved is not lost. */
+/** Asks before [go] when an open editor holds something typed that is not being saved. */
 private fun SafeModel.leaveFor(go: () -> Unit) {
     val editor = navigation.route as? SafeRoute.Edit
     if (editor == null || !editor.fields.changed || entries.isSaving(editor.fields.id)) go() else editor.leaving = go
 }
 
-/** All the kinds of entry stand on one line in it. */
+/** Fits all the kind filters on one line. */
 private val ListPaneWidth = 376.dp

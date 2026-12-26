@@ -18,32 +18,23 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
-/** The files kept with an entry: listing them, adding one, opening one, removing one. */
 class AttachmentsModel(private val access: VaultAccess, private val chosen: ChosenFiles) {
 
-    /** Goes up with every file added or removed, so whoever shows a list knows to read it again. */
+    /** Goes up with every change, so that a list knows to read itself again. */
     var changes by mutableIntStateOf(0)
         private set
 
-    /** A backup brought attachments, to any entry. */
     fun restored() {
         changes++
     }
 
-    /**
-     * Hands [item]'s attachments to [show]. Every attachment on the machine has its header read to
-     * find the ones that belong here, which is the cost of an attachment naming its item rather
-     * than the other way round.
-     */
+    /** Slow: reads the header of every attachment, because an attachment names its item and not the other way round. */
     fun list(item: VaultItem, show: (List<Attachment>) -> Unit) {
         val open = access.sessions.session ?: return
         access.read("This entry's attachments couldn't be read.", work = { open.attachments(item.id) }, done = show)
     }
 
-    /**
-     * Reads a file the owner picked and seals it onto [item]. One over the limit is refused before
-     * it is read whole (R-ATTACH-01), and the bytes of any other are erased as soon as they are sealed.
-     */
+    /** A file over the limit is refused before it is read whole. The bytes are erased once sealed. */
     fun attach(item: VaultItem, file: File) = change(
         "The file couldn't be attached. Check that it can be read and that the disk has free space, then try again.",
     ) { open ->
@@ -56,8 +47,7 @@ class AttachmentsModel(private val access: VaultAccess, private val chosen: Chos
                 mimeType = file.mimeType(),
                 content = content,
                 createdAt = access.clock(),
-                // Made while the bytes are at hand: afterwards, drawing a row would mean
-                // decrypting the whole attachment again.
+                // Made now: later it would mean decrypting the whole attachment for a row.
                 thumbnail = Thumbnails.of(bytes),
             )
         }
@@ -66,10 +56,7 @@ class AttachmentsModel(private val access: VaultAccess, private val chosen: Chos
     fun delete(attachment: Attachment) =
         change("The attachment couldn't be removed. Try again.") { it.deleteAttachment(attachment.id) }
 
-    /**
-     * The picture [attachment] is, or null when it can't be drawn: it is damaged, or it is no
-     * picture. The decrypted bytes are erased before this returns.
-     */
+    /** Shows null when the attachment is damaged or no picture. The decrypted bytes are erased once drawn from. */
     fun image(attachment: Attachment, show: (ImageBitmap?) -> Unit) {
         val open = access.sessions.session ?: return
         access.read(
@@ -81,7 +68,7 @@ class AttachmentsModel(private val access: VaultAccess, private val chosen: Chos
         )
     }
 
-    /** Writes [attachment] where the owner chose, in the clear; the viewer says that it isn't encrypted. */
+    /** Writes plaintext; the viewer tells the owner so. */
     fun saveCopy(attachment: Attachment, destination: File) {
         val open = access.sessions.session ?: return
         access.write(

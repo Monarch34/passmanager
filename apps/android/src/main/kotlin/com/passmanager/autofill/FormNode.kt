@@ -5,15 +5,12 @@ import android.app.assist.AssistStructure.ViewNode
 import android.view.View
 import android.view.autofill.AutofillId
 
-/**
- * A view of the screen being filled, as plain data. What was typed into it is not here: nothing
- * that decides which fields a login goes into has a reason to read it.
- */
+/** Without what was typed: nothing that decides which fields a login goes into has a reason to read it. */
 class FormNode(
     val id: AutofillId?,
     val hints: List<String>,
     val htmlType: String?,
-    /** The most characters the page lets it hold; null without a limit. */
+    /** Null without a limit. */
     val maxLength: Int?,
     val domain: String?,
     val scheme: String?,
@@ -24,7 +21,7 @@ class FormNode(
 
 /** One tree for each window. */
 fun AssistStructure.toFormNodes(): List<FormNode> {
-    // A queue and no recursion: a page may nest thousands of levels deep.
+    // No recursion: a page may nest thousands of levels deep.
     val pending = ArrayDeque<Pair<ViewNode, MutableList<FormNode>>>()
 
     fun convert(view: ViewNode): FormNode {
@@ -41,7 +38,7 @@ fun AssistStructure.toFormNodes(): List<FormNode> {
     return roots
 }
 
-/** What was typed into these fields. Read only while saving. */
+/** What was typed into [fields]. Read only while saving. */
 fun AssistStructure.textOf(fields: Set<AutofillId>): Map<AutofillId, String> {
     val texts = mutableMapOf<AutofillId, String>()
     // No recursion here either.
@@ -69,8 +66,8 @@ private fun ViewNode.toFormNode(children: List<FormNode>): FormNode {
         maxLength = attribute("maxlength")?.toIntOrNull()?.takeIf { it > 0 },
         domain = webDomain,
         scheme = webScheme,
-        // The size says nothing: a field under the edge of the screen has none, and one drawn 1px wide has one.
-        // Chrome marks what the page hides or draws too small with this attribute.
+        // Not by size: a field under the edge of the screen has none, and one drawn 1px wide has one. Chrome marks
+        // what the page hides or draws too small with this attribute.
         visible = visibility == View.VISIBLE && attribute("visibility") != "invisible",
         focused = isFocused,
         children = children,

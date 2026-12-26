@@ -27,17 +27,6 @@ import com.passmanager.design.Glyphs
 import com.passmanager.design.Metrics
 import com.passmanager.ui.theme.ButtonShape
 
-/**
- * The search field at the top of the list.
- *
- * A filled pill with the glyph inside it, not a bordered box with a label above the text. The
- * difference is not decoration: this field is used by typing two letters and reading what is
- * left, so it should look like the one thing on the screen that takes typing, and a label
- * reading "Search" above an empty field says the same word twice.
- *
- * The clear button appears only when there is something to clear — a control that does nothing
- * is a control that has to be understood before it can be ignored.
- */
 @Composable
 fun SearchPill(
     query: String,
@@ -46,14 +35,13 @@ fun SearchPill(
     placeholder: String = "Search the vault",
 ) {
     val cursor = remember { FocusRequester() }
-    // The text is the caller's; what is kept here is where the cursor is in it.
+    // The text is the caller's; only the cursor is kept here.
+    val used = LocalUse.current
     var typed by remember { mutableStateOf(query.endedByCursor()) }
     Row(
         modifier
             .fillMaxWidth()
-            // A floor, not a height: at twice the system font size this has to grow with the
-            // word inside it rather than crop it. The floor is a field's, like every other box
-            // that is typed into.
+            // A floor, not a height: it has to grow with larger text.
             .heightIn(min = Metrics.Size.FIELD.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, ButtonShape)
             .touchWritesOn(cursor) { typed = query.endedByCursor() }
@@ -77,6 +65,7 @@ fun SearchPill(
             BasicTextField(
                 value = typed.copy(text = query),
                 onValueChange = {
+                    used()
                     typed = it
                     if (it.text != query) onQueryChange(it.text)
                 },

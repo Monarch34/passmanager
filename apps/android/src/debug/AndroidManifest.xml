@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- Debug (.dev) only: a QR text over adb instead of the camera (pairing/AdbQr.kt).
+        <!-- A QR text over adb instead of the camera (pairing/AdbQr.kt).
              DUMP: the adb shell, privileged system apps, or an app granted it over adb. -->
         <receiver
             android:name="com.passmanager.pairing.AdbQrReceiver"

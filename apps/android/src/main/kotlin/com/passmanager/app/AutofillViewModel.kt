@@ -20,10 +20,12 @@ import com.passmanager.autofill.Typed
 import com.passmanager.data.AndroidBlobFileStore
 import com.passmanager.data.AndroidFreshnessRecord
 import com.passmanager.data.BiometricVaultKey
+import com.passmanager.data.LockSetting
 import com.passmanager.data.vaultFiles
 import com.passmanager.domain.item.ItemId
 import com.passmanager.domain.item.VaultItem
 import com.passmanager.items.BrandMarks
+import com.passmanager.session.IdleLock
 import com.passmanager.session.LastFailure
 import com.passmanager.session.VaultAccess
 import com.passmanager.ui.components.BrandMark
@@ -35,18 +37,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * [AppModel]'s wiring with only what a browser's page needs (ADR-0005): a form filled, or what was
- * typed into one saved. The unlock, the lock and the window are the same for both. The session is
- * its own: the application's may be open or locked beside it, and two on one file are safe (ADR-0006).
+ * [AppModel]'s wiring with only what a browser's page needs: a form filled, or what was typed saved. Its
+ * session is its own: two on one vault file are safe (ADR-0006).
  */
 internal class AutofillViewModel(
     private val application: Application,
     /** The form to fill; null when something is to be saved. */
     form: LoginForm?,
-    /**
-     * Where vault work runs; a test passes one it can hold back. As in [AppModel] not `Default`, which
-     * has a thread for each core: waiting for the vault's file while the application writes it keeps one.
-     */
+    /** Not `Default`, which has a thread per core: waiting for the vault's file keeps one. */
     worker: CoroutineDispatcher = Dispatchers.IO,
     /** What [PendingSave] gave for what is to be saved. */
     token: String? = null,
@@ -54,13 +52,11 @@ internal class AutofillViewModel(
 
     enum class Phase { Locked, Open, Over }
 
-    /** Receives the filled form. Set by each activity as it is built: a theme change builds another. */
+    /** Set by each activity as it is built, as are the next two: a theme change builds another. */
     lateinit var onFilled: (Dataset) -> Unit
 
-    /** Receives the sentence to leave with: what was typed is saved, or can't be any more. Set as [onFilled] is. */
     lateinit var onLeaveSaying: (said: String) -> Unit
 
-    /** There is nothing left to do here. Set as [onFilled] is. */
     lateinit var onLeave: () -> Unit
 
     val sessions = VaultSessionHolder(
@@ -83,7 +79,6 @@ internal class AutofillViewModel(
     /** Taken here and not by the activity, which a theme change builds again: a token works once. */
     private val typed: Typed? = token?.let(PendingSave::take)
 
-    /** Over from the start where there is nothing to unlock the vault for. */
     var phase by mutableStateOf(if (form == null && typed == null) Phase.Over else Phase.Locked)
         private set
 
@@ -95,17 +90,21 @@ internal class AutofillViewModel(
 
     val saveModel: SaveModel? = typed?.let { SaveModel(access, it, brands::siteName, ::marksOf, onDone = ::leaveSaying) }
 
+    /** Leaving locks. */
+    val idle = IdleLock(LockSetting(application), viewModelScope, keepsWaiting = access::keepsWaiting, onIdle = { onLeave() })
+
     val unlockModel = UnlockModel(
         access,
         BiometricVaultKey(application),
         // No vault is made here, so without one there is nothing to stay for.
-        UnlockWiring(onOpened = ::onOpened, onClosed = { onLeave() }),
+        UnlockWiring(onOpened = ::onOpened, onClosed = { onLeave() }, onOlder = { idle.start() }, onOlderGone = idle::stop),
     )
 
     /** Opening it repaired the file, so the application will not find it damaged and say so. */
     private val openedFromCopy: Boolean get() = sessions.session?.openedFromCopy == true
 
     private fun onOpened() {
+        idle.start()
         fun show() {
             phase = Phase.Open
             if (openedFromCopy) lastFailure.say(OpenedFromCopy)
@@ -115,19 +114,19 @@ internal class AutofillViewModel(
     }
 
     /**
-     * Leaves with the sentence that says so: no lock screen stays here to show it. A turn later, since
-     * [VaultAccess] says it only after this. A tap in between can take the sentence away, not the leaving.
+     * Leaves with the sentence, since no lock screen stays here to show it. A turn later, because
+     * [VaultAccess] says it only after this.
      */
     private fun onReplaced() {
         viewModelScope.launch(Dispatchers.Main) { lastFailure.message?.let(onLeaveSaying) ?: onLeave() }
     }
 
-    /**
-     * The lock screen stays while the first load is under way. Where that fails it stays for good, so it
-     * has to be true: over an open vault it takes no fingerprint. It shows the sentence, if there is one.
-     */
+    /** The lock screen stays when the first load fails, and over an open vault it takes no fingerprint. */
     private fun onFailed() {
-        if (phase == Phase.Locked && sessions.session != null) sessions.lock()
+        if (phase == Phase.Locked && sessions.session != null) {
+            idle.stop()
+            sessions.lock()
+        }
     }
 
     /** Where nothing was shown, the word about the copy has no other place. */
@@ -141,11 +140,9 @@ internal class AutofillViewModel(
         if (filled == null) lastFailure.say("This login has nothing this form asks for.") else onFilled(filled)
     }
 
-    /**
-     * Ends the session, for good. Not back to [Phase.Locked]: the lock screen would ask for a
-     * fingerprint while the activity is on its way out.
-     */
+    /** Ends the session for good. Not back to [Phase.Locked]: that would ask for a fingerprint on the way out. */
     fun lock() {
+        idle.stop()
         sessions.lock()
         // After the session, which waits for a change under way: that one still reads the password.
         typed?.erase()
@@ -154,15 +151,12 @@ internal class AutofillViewModel(
     }
 }
 
-/**
- * What goes into the fields of [form], or null when [filling] has nothing for any of them. A field
- * it has nothing for is left as the page has it.
- */
+/** Null when [filling] has nothing for any field of [form]. A field it has nothing for stays as the page has it. */
 internal fun filledForm(context: Context, form: LoginForm, filling: Filling): Dataset? {
     val username = form.username.takeIf { filling.username.isNotEmpty() }
     val passwords = form.passwords.takeUnless { filling.password.isEmpty }.orEmpty()
     if (username == null && passwords.isEmpty()) return null
-    // Deprecated for the same reason as the row's own, in [lockedRow].
+    // Deprecated as in [lockedRow].
     @Suppress("DEPRECATION")
     return Dataset.Builder(RemoteViews(context.packageName, R.layout.autofill_row)).apply {
         if (username != null) setValue(username, AutofillValue.forText(filling.username))

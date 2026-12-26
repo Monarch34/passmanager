@@ -11,10 +11,7 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-/**
- * The agent's logos, over a real session on loopback: the list the phone sends is matched
- * against the bundle the desktop carries, and what the session ends leaves nothing behind.
- */
+/** Over a real session on loopback, with the bundle the desktop ships. */
 class AgentBrandsTest {
 
     private val loopback = InetAddress.getLoopbackAddress()

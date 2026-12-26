@@ -25,7 +25,6 @@ import kotlin.test.assertTrue
 
 private const val FilePassphrase = "staple battery horse correct"
 
-/** The local safe with its list and an entry side by side. */
 class SafeShellTest {
 
     private fun login(title: String, password: String) =
@@ -44,7 +43,7 @@ class SafeShellTest {
         }
     }
 
-    /** The safe with two entries, its vault at work only when the test says so. */
+    /** The safe with two entries, whose vault works only when the test says so. */
     private fun atWork(use: (SafeModel, HeldWorker, PressedScreen) -> Unit) {
         val worker = HeldWorker()
         val vault = Fixtures.holder(worker = worker)
@@ -186,7 +185,7 @@ class SafeShellTest {
         assertTrue(screen.shows("Hide the password"), "the click was lost")
     }
 
-    /** What a backup made elsewhere brings: [entry], changed there after it was changed here. */
+    /** Restores a backup that holds a newer version of [entry]. */
     private fun SafeModel.restoreNewer(entry: VaultItem) {
         val file = Files.createTempFile("export", ".pmvault").toFile()
         val newer = VaultItem(entry.id, entry.createdAt, entry.updatedAt + 1, ItemPayload.Login("GitHub", address = "github.com"))
@@ -268,7 +267,7 @@ class SafeShellTest {
         screen.draw()
         assertTrue(screen.shows("Nothing matches"))
 
-        // Emptied meanwhile, the list would flicker at every key.
+        // An emptied list would flicker at every key.
         vault.entries.query = "Netflix"
         screen.draw()
         assertTrue(screen.shows("Nothing matches"))
@@ -287,7 +286,7 @@ class SafeShellTest {
             vault.entries.attachments.attach(vault.entries.items.first { it.payload.title == "GitHub" }, file)
             screen.click("Netflix")
             screen.click("GitHub")
-            // The list is read before the file is sealed, as another thread may.
+            // The list is read before the file is sealed, as can happen with several threads.
             worker.work(newestFirst = true)
             screen.draw()
             worker.work()

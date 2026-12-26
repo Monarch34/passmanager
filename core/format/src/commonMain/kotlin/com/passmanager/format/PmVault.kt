@@ -12,8 +12,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The `.pmvault` container: one grammar, used both for the vault on the device and for a
- * file handed to another device.
+ * The `.pmvault` container, for the vault on the device and for an export.
  *
  * ```
  * descriptor   31 bytes, plaintext, and verbatim the body's associated data
@@ -21,86 +20,39 @@ import kotlinx.serialization.json.JsonObject
  * records      to end of file: type u8 || length u32be || payload
  * ```
  *
- * The payload's shape belongs to the record type. Type 1, the item body, is
- * `nonce[12] || sealed`. Type 2 is a whole attachment — a `.pmb` file, framed and sealed by
- * [PmBlob] — carried verbatim, because an export that leaves the attachments behind is not a
- * copy of the vault.
+ * A type 1 payload, the item body, is `nonce[12] || sealed`. Type 2 is a whole `.pmb` file.
  *
- * ### Why records rather than one seal over the whole file
- *
- * `AesGcm` takes and returns whole arrays on every target, and no streaming authenticated
- * cipher is reachable from Kotlin on Apple. Sealing an entire export in one call would mean
- * holding it and its ciphertext in memory at once, which fails on a phone as soon as
- * attachments are involved — and an export carries every attachment in the vault, so that is
- * not a hypothetical.
- *
- * Chunking *inside* a record is deliberately refused: it needs an index and an
- * end-of-stream marker inside every chunk's associated data, or an attacker can splice and
- * truncate without failing a tag. Framing at the record level and capping each record
- * achieves the same thing with nothing to get wrong.
- *
- * ### A short file is not a wrong passphrase
- *
- * GCM detects truncation and is structurally incapable of explaining it, which is why
- * version 1 had to tell users "the passphrase is wrong or the file is corrupted" and leave
- * them to guess. Record lengths fix that without a header field and without a key: a record
- * declaring more bytes than remain proves the file is short. So [parse] can return
- * [VaultParse.Damaged] with an offset, and only a genuine authentication failure reaches the
- * deliberately ambiguous [VaultOpen.Unopenable].
+ * Never split a record into chunks: without an index and an end marker in each tag, chunks can be
+ * reordered or dropped unnoticed. The record lengths show a cut file without a key, so it is not
+ * taken for a wrong passphrase.
  */
 public object PmVault {
 
-    /** The one record holding the item body. Exactly one appears in a vault. */
+    /** Exactly one appears in a file. */
     internal const val RecordItemBody = 1
 
-    /**
-     * An attachment, whole, exactly as [PmBlob] wrote it.
-     *
-     * A vault on a device has none of these — its attachments are separate files, so that
-     * attaching a scan does not rewrite every password. An export has one per attachment,
-     * because a file that has to be carried somewhere cannot be a directory.
-     *
-     * The content is not re-encrypted on the way in. [PmBlob.rewrap] changes only the sixty
-     * bytes that wrap the attachment's own key, which is what wrapping rather than deriving
-     * that key bought.
-     */
+    /** Only in an export: on a device the attachments are separate files. */
     internal const val RecordAttachment = 2
 
-    /** Each record carries its own nonce, so no two are ever sealed under the same one. */
+    /** Type and length. */
     private const val RecordHeaderSize = 1 + 4
 
-    /**
-     * Domain separation for the body key. The vault key itself is never used as an AES key;
-     * every purpose derives its own, so a weakness in one cannot be carried to another.
-     */
+    /** The vault key is never an AES key itself: each purpose derives its own. */
     private val BodyKeyContext = "passmanager.vault-body.v2".encodeToByteArray()
 
-    /** A single record is capped so a corrupt length cannot become a vast allocation. */
+    /** Stops a corrupt length from becoming a huge allocation. */
     private const val MaxRecordSize = 64 * 1024 * 1024
 
-    /**
-     * And the count is capped for the same reason at one level up: a record header is five
-     * bytes, so without this a crafted file of a few megabytes could ask a reader to hold
-     * millions of entries before any of them is examined.
-     */
+    /** Stops a small crafted file from filling memory with entries. */
     public const val MaxAttachmentRecords: Int = 4096
 
-    /**
-     * Of every type together, the ones this version steps over included: they cost a read each,
-     * and a file on disk has room for hundreds of millions of empty ones.
-     */
+    /** Of every type, unknown ones too: each costs a read, and an empty one is only five bytes. */
     private const val MaxRecords = 2 * MaxAttachmentRecords
 
-    // ── Reading ─────────────────────────────────────────────────────────────
-
-    /**
-     * Reads the structure of a file without any key. Every outcome except
-     * [VaultParse.Sealed] is knowable before a passphrase is asked for, which is what lets
-     * the application say something true instead of blaming the passphrase.
-     */
+    /** Needs no key: everything but a wrong one is told apart before a passphrase is asked for. */
     public fun parse(bytes: ByteArray): VaultParse = parse(BytesSource(bytes))
 
-    /** The same, for a file that is not in memory: only its body is read into it. */
+    /** For a file on disk: of its records only the body is read into memory. */
     public fun parse(source: VaultSource): VaultParse {
         val head = source.read(0, minOf(source.size, VaultDescriptor.Size))
         val descriptor = when (val result = VaultDescriptor.parse(head)) {
@@ -124,6 +76,9 @@ public object PmVault {
             if (!source.has(offset, 3)) return VaultParse.Damaged("truncated slot header", offset)
             val header = source.read(offset, 3)
             val bodyLength = header.u16(1)
+            if (bodyLength > WrapSlot.MaxBodySize) {
+                return VaultParse.Damaged("slot declares $bodyLength bytes", offset + 1)
+            }
             offset += 3
             if (!source.has(offset, bodyLength)) {
                 return VaultParse.Damaged("slot declares $bodyLength bytes past the end", offset)
@@ -148,7 +103,6 @@ public object PmVault {
                 return VaultParse.Damaged("record declares $length bytes", offset + 1)
             }
             if (!source.has(payloadStart, length.toInt())) {
-                // The truncation check, and the reason no header field is needed for it.
                 return VaultParse.Damaged(
                     "record declares $length bytes but ${source.size - payloadStart} remain",
                     offset + 1,
@@ -166,8 +120,7 @@ public object PmVault {
                 }
                 attachments += CarriedAttachment(source, payloadStart, length.toInt())
             }
-            // Records of unknown type are stepped over, not rejected: that is what the
-            // length prefix is for, and it is how a later version adds one.
+            // An unknown type is stepped over: a later version may add one.
             offset = payloadStart + length.toInt()
         }
 
@@ -175,15 +128,7 @@ public object PmVault {
         return VaultParse.Sealed(descriptor, slots, body, head, attachments)
     }
 
-    // ── Writing ─────────────────────────────────────────────────────────────
-
-    /**
-     * Frames an already-sealed set of keys and an item body into a file.
-     *
-     * Deriving keys and wrapping them is `VaultKeys`' job and stays there; this only decides
-     * layout. The separation is what lets an export and an on-device vault share one writer
-     * while differing in the only way that matters — which key their body is sealed under.
-     */
+    /** [slots] must already hold [vaultKey], wrapped. */
     public fun write(
         descriptor: VaultDescriptor,
         slots: List<WrapSlot>,
@@ -194,9 +139,8 @@ public object PmVault {
             "a vault carries 1..${WrapSlot.MaxSlots} slots, not ${slots.size}"
         }
 
-        // A file this code writes holds this code's body, so it says so, even when the
-        // descriptor came from a file an older writer made. A newer writer's higher number is
-        // kept: its members are preserved, so the body is still what it described.
+        // The body written here is this code's, so an older descriptor is raised to say so. A newer
+        // writer's higher number stays: its members are preserved.
         val descriptorBytes = descriptor.writtenAtLeastAs(VaultDescriptor.Schema).encode()
         val nonce = secureRandomBytes(AesGcm.NonceSize)
         val sealed = bodyKey(vaultKey).use { key ->
@@ -229,15 +173,7 @@ public object PmVault {
         return out
     }
 
-    /**
-     * The whole of creating a vault from a passphrase: draw a key, derive a wrapping key,
-     * wrap, frame.
-     *
-     * @param pepper an optional value held outside the file — a keystore-backed secret — so
-     *   that a stolen copy cannot be attacked offline at all. A file written with one can
-     *   only be opened on the device that holds it, which is why anything enabling it must
-     *   also offer a way back in.
-     */
+    /** For [pepper] see [VaultKeys.deriveKeyEncryptionKey]. */
     public fun create(
         contents: VaultContents,
         passphrase: Secret,
@@ -246,17 +182,15 @@ public object PmVault {
     ): ByteArray = create(passphrase, parameters, pepper) { seal, _ -> seal(contents) }
 
     /**
-     * [create] for a backup, which carries the vault's attachments: handed to [out] a piece at a
-     * time, because together they can be larger than the memory there is.
+     * A backup, given to [out] a piece at a time: with its attachments it can be larger than memory.
+     * It is sealed under a fresh key, never the device's, which every old backup would then open.
      *
-     * [carried] names them, and goes into the body as the manifest: it is the only thing binding
-     * the set of attachment records to the body's tag. It is asked once the key is derived, so
-     * that opening attachments to answer it does not break up the memory the derivation needs in
-     * one piece, which on a phone is most of what there is. [attachment] then gives each, a whole
-     * `.pmb` file wrapped under the key it is handed. That key is borrowed for the call; it must
-     * not be retained.
+     * [carried] names the attachments. The names go into the body, and only that puts the set of
+     * attachment records under a tag. It is asked after the key is derived, because the derivation needs
+     * one large piece of unbroken memory. [attachment] returns each as a whole `.pmb` file wrapped under
+     * the key it is given; it must not keep that key.
      *
-     * The body first, always. A reader that runs out of file still knows what the vault held.
+     * The body comes first, so that a cut file still says what the vault held.
      */
     public fun export(
         contents: VaultContents,
@@ -301,21 +235,11 @@ public object PmVault {
         }
     }
 
-    // ── Internals shared by both directions ─────────────────────────────────
-
     /**
-     * The same vault, opened by a different passphrase.
+     * The same vault under a new passphrase. The vault key stays, so every other way in keeps working.
      *
-     * The vault key is untouched, which is the two-key model doing the job it exists for:
-     * every other way in holds a copy of that key, so a biometric slot and a keystore-held
-     * copy keep working across a passphrase change without being re-registered.
-     *
-     * What is *not* free is the body. A fresh salt is drawn — reusing the old one would let
-     * work done against the previous passphrase carry over to the new one — and the salt
-     * lives in the descriptor, which is verbatim the body's associated data. So the body is
-     * re-sealed too: sixty bytes of wrapped key plus tens of kilobytes of items, rather than
-     * the sixty bytes alone that [VaultKeys]' summary implies. Still not the megabytes a
-     * single-key design would re-encrypt, and attachments are not touched at all.
+     * The salt is fresh, and the descriptor holding it is the body's associated data, so the body is
+     * sealed again too.
      */
     public fun rekey(
         contents: VaultContents,
@@ -333,11 +257,8 @@ public object PmVault {
     }
 
     /**
-     * The slow half of [rekey]: a fresh salt and the key derived from [passphrase] with it.
-     *
-     * Split off so that a caller can derive without holding the vault's lock, then read what
-     * is on disk and [PreparedRekey.seal] it while holding the lock (ADR-0006 §2). The caller
-     * must [PreparedRekey.destroy] the result.
+     * The slow half of [rekey], apart so that it can run without the vault's lock (ADR-0006 §2).
+     * The caller must [PreparedRekey.destroy] the result.
      */
     public fun deriveRekey(
         passphrase: Secret,
@@ -358,12 +279,7 @@ public object PmVault {
     internal fun bodyKey(vaultKey: Secret): Secret =
         hkdfSha256(vaultKey, ByteArray(0), BodyKeyContext, AesGcm.KeySize)
 
-    /**
-     * The body's plaintext: a length, then the JSON, then padding ([SecretBody.encode]).
-     *
-     * The reader takes exactly as many bytes as the length names and ignores anything after
-     * it, so files from before the padding open here and padded ones open in older versions.
-     */
+    /** A length, the JSON, then padding ([SecretBody.encode]). Readers ignore what follows the JSON. */
     private fun plaintext(contents: VaultContents): Secret = SecretBody.encode(
         VaultBody(
             items = contents.items,
@@ -398,17 +314,11 @@ public object PmVault {
     }
 }
 
-/**
- * A new passphrase's key, derived and waiting to seal a vault: [PmVault.deriveRekey]'s result.
- *
- * Holds the key-encryption key until [destroy]. [seal] is cheap — one key wrap and one body
- * seal — so it can run under a lock that the derivation must not hold.
- */
+/** Holds the key-encryption key until [destroy]. [seal] is quick enough to run under a lock. */
 public class PreparedRekey internal constructor(
     private val descriptor: VaultDescriptor,
     private val keyEncryptionKey: Secret,
 ) {
-    /** [contents] sealed under [vaultKey], with the vault key wrapped for the new passphrase. */
     public fun seal(contents: VaultContents, vaultKey: Secret): ByteArray {
         val wrapped = VaultKeys.wrap(keyEncryptionKey, vaultKey)
         return PmVault.write(descriptor, listOf(WrapSlot.passphrase(wrapped)), contents, vaultKey)
@@ -420,21 +330,16 @@ public class PreparedRekey internal constructor(
 }
 
 /**
- * What a vault holds once it is open.
- *
- * The preserved members are not a constructor parameter. They are a `JsonObject`, which
- * belongs to the serialisation library rather than to this module's surface, and a public
- * constructor mentioning it would drag that library into the Swift framework's public API —
- * where it would appear as a type Swift can neither build nor read. A caller constructs
- * contents from items; carrying unknown members forward is this module's business.
+ * What a vault holds once it is open. The public constructor leaves out the preserved members:
+ * their type would put the JSON library into the Swift framework's API.
  */
 public class VaultContents private constructor(
     public val items: List<VaultItem>,
     public val deletions: List<VaultBody.Deletion>,
-    /** Only ever non-empty in an export. See [VaultBody.attachments]. */
+    /** Only in an export. See [VaultBody.attachments]. */
     public val attachments: List<String>,
     internal val preserved: JsonObject,
-    /** How many times the vault has been written. See [VaultBody.generation]. */
+    /** See [VaultBody.generation]. */
     public val generation: Long,
 ) {
     public constructor(
@@ -443,45 +348,24 @@ public class VaultContents private constructor(
         attachments: List<String> = emptyList(),
     ) : this(items, deletions, attachments, JsonObject(emptyMap()), 0)
 
-    /** Keeps [preserved] across an edit, so re-saving does not drop a newer writer's fields. */
+    /** Keeps [preserved], so that re-saving does not drop a newer writer's fields. */
     public fun withItems(items: List<VaultItem>): VaultContents =
         VaultContents(items, deletions, attachments, preserved, generation)
 
-    /** The same contents, numbered [generation]. Only a write sets it (ADR-0014). */
+    /** Only a write sets it (ADR-0014). */
     public fun withGeneration(generation: Long): VaultContents =
         VaultContents(items, deletions, attachments, preserved, generation)
 
-    /**
-     * The same, for an edit that also changes what has been deleted.
-     *
-     * Separate from [withItems] rather than folded into it, because every caller that moves
-     * items around must not have to think about tombstones, and the one caller that does
-     * must say so.
-     */
     public fun with(items: List<VaultItem>, deletions: List<VaultBody.Deletion>): VaultContents =
         VaultContents(items, deletions, attachments, preserved, generation)
 
-    /**
-     * The same contents, naming the attachments a file carries.
-     *
-     * Used when writing an export and nowhere else: a vault on a device keeps its
-     * attachments as separate files, and a manifest there would be a second copy of a
-     * directory listing that is guaranteed to drift out of step with it.
-     */
+    /** For an export only. */
     public fun withAttachments(attachments: List<String>): VaultContents =
         VaultContents(items, deletions, attachments, preserved, generation)
 
     /**
-     * Takes on the members [other] carries that nothing here understands — but only if there
-     * are none here already.
-     *
-     * All or nothing, deliberately. Merging the two sets key by key would assemble a body
-     * that neither writer produced: the members a future version adds will mean something
-     * together, and half of one writer's set beside half of another's is a combination no
-     * version has ever seen or tested. Keeping one side whole means the body is always
-     * something some writer actually wrote.
-     *
-     * The local set wins when there is one, because this device is the copy that stays.
+     * Takes [other]'s unknown members only if there are none here. All or nothing: a mix of two
+     * writers' members is a body no version ever wrote.
      */
     public fun adoptingUnknownMembersOf(other: VaultContents): VaultContents =
         if (preserved.isNotEmpty()) this
@@ -498,35 +382,22 @@ public class VaultContents private constructor(
     }
 }
 
-/** The outcome of reading a file's structure, before any key is involved. */
 public sealed interface VaultParse {
 
-    /** Structurally sound. Opening it is a separate step that needs a key. */
+    /** Structurally sound; opening it still needs a key. */
     public class Sealed internal constructor(
         public val descriptor: VaultDescriptor,
         public val slots: List<WrapSlot>,
         private val bodyRecord: ByteArray,
         private val associatedData: ByteArray,
         /**
-         * The attachments this file carries, still sealed and still in it. Empty for a vault on a
-         * device, where they are separate files.
-         *
-         * Their identifiers are readable without a key: a `.pmb` file's is in its first twenty-one
-         * bytes, and nothing else about it is. The manifest inside the body is what says
-         * whether this is the set the writer put here.
+         * Still sealed, and read only when asked for. Whether this is the set the writer put here, only
+         * the manifest inside the body can say.
          */
         public val attachments: List<CarriedAttachment>,
     ) : VaultParse {
 
-        /**
-         * Derives a key from the passphrase, tries the slots that could accept it, and opens
-         * the body.
-         *
-         * Slots are filtered by kind *before* being tried. Trying every slot blindly would
-         * mean one full Argon2 derivation per slot on every wrong passphrase, which turns a
-         * typo into several seconds and hands an attacker a way to make the device do more
-         * work than they do.
-         */
+        /** Runs one key derivation however many slots there are. The caller owns the opened key. */
         public fun openWithPassphrase(
             passphrase: Secret,
             pepper: Secret? = null,
@@ -548,32 +419,23 @@ public sealed interface VaultParse {
             return VaultOpen.Unopenable
         }
 
-        /**
-         * Opens the body with the vault key directly — the path a biometric or keystore
-         * unlock takes, where no passphrase was ever entered.
-         */
         public fun openWithVaultKey(vaultKey: Secret): VaultContents? {
             val nonce = bodyRecord.copyOfRange(0, AesGcm.NonceSize)
             val sealed = bodyRecord.copyOfRange(AesGcm.NonceSize, bodyRecord.size)
             return PmVault.bodyKey(vaultKey).use { key ->
-                // The decrypted body is erased on the way out of this scope, including when
-                // parsing throws. It holds every password in the vault in the clear.
+                // `use` erases the decrypted body, every password in it, even when parsing throws.
                 AesGcm.open(key, nonce, sealed, associatedData)
                     ?.use { plain -> plain.reveal(PmVault::parsePlaintext) }
             }
         }
     }
 
-    /**
-     * Written by a version this one cannot read. Reported with the numbers so the
-     * application can say which, rather than calling a newer file corrupt.
-     */
+    /** Written by a newer version, not corrupt. */
     public data class Unsupported(public val container: Int, public val schema: Int, public val minSchema: Int) : VaultParse
 
-    /** Provably broken, with no key required to prove it. */
+    /** Provably broken, without a key. */
     public data class Damaged(public val what: String, public val offset: Int) : VaultParse
 
-    /** Not a vault at all — the magic does not match. */
     public data object NotAVault : VaultParse
 }
 
@@ -581,10 +443,6 @@ public sealed interface VaultOpen {
     /** The caller now owns [vaultKey] and must destroy it. */
     public class Opened(public val vaultKey: Secret, public val contents: VaultContents) : VaultOpen
 
-    /**
-     * The passphrase was wrong, or the file was edited. These are indistinguishable, and
-     * treating them as one outcome is the point: an application that claimed to know which
-     * would be telling an attacker whether their forgery was structurally correct.
-     */
+    /** A wrong passphrase or an edited file: they cannot be told apart. */
     public data object Unopenable : VaultOpen
 }

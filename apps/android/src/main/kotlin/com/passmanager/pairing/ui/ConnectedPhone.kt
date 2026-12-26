@@ -14,14 +14,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.passmanager.pairing.PairingModel
 
 /**
- * What the phone itself does while a computer is connected.
- *
- * - **Its screen stays on** (R-LINK-13). The screen going off locks the vault, and the lock ends
- *   the session: at a thirty second timeout the computer would be sent away between two
- *   passwords. The power button still locks at once, and the timeout is back as soon as the
- *   computer is gone.
- * - **It vibrates once for a request** (R-LINK-14), also when it is turned while one waits: the
- *   owner is looking at the computer then, not at the phone beside it.
+ * While a computer is connected the screen stays on (R-LINK-13): going off, it would lock the vault and end
+ * the session. A request vibrates once (R-LINK-14), as the owner is looking at the computer.
  */
 @Composable
 fun ConnectedPhone(model: PairingModel) {

@@ -8,25 +8,34 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import java.util.UUID
 
 /**
- * A backup in between: made and not yet saved, or picked and not yet restored. On the disk,
- * because it can be larger than the heap, and as sealed there as it is anywhere else.
- *
- * It is deleted as it is opened, so it has no name in [folder] and lasts only until [close]: an
- * application that ends first leaves nothing of it behind.
+ * A backup between being made and saved, or picked and restored. On the disk, because it can be larger than the heap; it
+ * is still sealed. Deleted on [close], and nothing is left if the application dies first.
  */
 class TransferFile(folder: File) : VaultSource, Closeable {
 
+    private val path = File(folder, "${UUID.randomUUID()}.transfer").toPath()
+
     private val channel = FileChannel.open(
-        File(folder, "${UUID.randomUUID()}.transfer").toPath(),
+        path,
         StandardOpenOption.CREATE_NEW,
         StandardOpenOption.READ,
         StandardOpenOption.WRITE,
         StandardOpenOption.DELETE_ON_CLOSE,
     )
+
+    init {
+        // The name goes at once, as it does by itself on Linux.
+        try {
+            Files.deleteIfExists(path)
+        } catch (_: IOException) {
+            // Not every disk on Windows can do that; there it goes on [close].
+        }
+    }
 
     override val size: Int get() = channel.size().toInt()
 
@@ -38,7 +47,6 @@ class TransferFile(folder: File) : VaultSource, Closeable {
         return buffer.array()
     }
 
-    /** Adds the first [count] of [bytes] at the end. */
     fun write(bytes: ByteArray, count: Int = bytes.size) {
         val buffer = ByteBuffer.wrap(bytes, 0, count)
         try {
@@ -59,7 +67,7 @@ class TransferFile(folder: File) : VaultSource, Closeable {
 
     override fun close() = channel.close()
 
-    /** The disk would not take the file: as good as always, it is full. */
+    /** The disk would not take the file; almost always it is full. */
     class NoRoom(cause: IOException) : IOException(cause)
 
     private companion object {

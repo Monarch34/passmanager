@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 
 class PairPaneTest {
 
-    /** GNOME's title bar, which is part of the window's height, and the application's own top row. */
+    /** GNOME's title bar, which counts in the window's height, and the application's top row. */
     private val bars = 37 + 53
 
     @Test

@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Threads, so JVM only: the lock is the platform's and the race is between two of them. */
+/** Uses threads, so JVM only. */
 class LockDuringWriteTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -27,8 +27,7 @@ class LockDuringWriteTest {
         val session = Secret.ofUtf8(TestPassphrase).use { Vault.create(store, blobs, it, cheap) }
         val reading = CountDownLatch(1)
         val resume = CountDownLatch(1)
-        // The save stops after it has read the file and before it seals: the key is about to
-        // be used.
+        // The save stops after reading the file and before sealing: the key is about to be used.
         store.afterNextRead = {
             reading.countDown()
             resume.await(TimeoutSeconds, TimeUnit.SECONDS)
@@ -79,7 +78,7 @@ class LockDuringWriteTest {
         payload = ItemPayload.Note(title = title, notes = SecretText.of("")),
     )
 
-    /** Until [thread] is parked on a lock or has finished: either way it has made its move. */
+    /** Until [thread] waits for a lock or has finished. */
     private fun waitUntilBlockedOrDone(thread: Thread) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TimeoutSeconds)
         while (System.nanoTime() < deadline) {

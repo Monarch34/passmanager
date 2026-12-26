@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+         IgnorableNamespaces="uap rescap desktop2">
+  <!-- Name, Publisher and PublisherDisplayName are the ones Partner Center gave; the Store refuses others. -->
+  <Identity Name="monarch001F.PassManagerDesktop" Publisher="CN=85D040D4-06AB-4F23-AA5C-F8C87E606BFC" Version="${version}.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>PassManager Desktop</DisplayName>
+    <PublisherDisplayName>monarch_001F</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26300.0"/>
+  </Dependencies>
+  <Resources><Resource Language="en-us"/></Resources>
+  <Applications>
+    <Application Id="PassManager" Executable="PassManager.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="PassManager Desktop" Description="A password manager that keeps everything on the device it runs on."
+                          BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+    </Application>
+  </Applications>
+  <!-- Lets the phone connect. Windows would ask again after every update: it remembers the answer by folder. -->
+  <Extensions>
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="PassManager.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" Profile="all"/>
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>

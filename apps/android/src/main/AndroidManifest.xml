@@ -2,29 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Everything this application may do that Android makes an application ask for. The list
-      is short on purpose and CI checks the built APK against it (tools/ci), so a library
-      that merges a permission of its own fails the build instead of shipping quietly.
-
-      INTERNET is for one thing: the desktop link (ADR-0001), a socket to a computer on the
-      same Wi-Fi, opened by the owner scanning that computer's code. Android cannot scope the
-      permission to the local network, so the application does: `pairing/` is the only
-      package that may import a socket, it dials private on-link addresses only, and it binds
-      the socket to a Wi-Fi or Ethernet network that is not a VPN. Finding that network is
-      what ACCESS_NETWORK_STATE is for; it is a normal permission and reveals nothing but
-      whether there is a network.
-
-      ACCESS_LOCAL_NETWORK is Android's own version of the same scoping, from Android 17: an
-      application that targets it cannot connect to an address on the local network until the
-      owner says so, and a connection made without that does not fail, it times out. It is
-      asked for on the scan screen, beside the camera. Older versions do not know the name
-      and ignore the line.
-
-      CAMERA reads that computer's QR code and is asked for on the screen that says so. The
-      camera is not required to install: without one there is simply nothing to pair with.
-      Both features are named because asking for the permission *implies* the first one as a
-      requirement unless it is denied here, and a tablet with only a front camera, or none,
-      would be refused the whole application for the sake of one optional screen.
+      tools/ci checks the built APK against this list. The first three are for the desktop link alone,
+      and only pairing/ may open a socket. From Android 17, a connection on the local network times out
+      without ACCESS_LOCAL_NETWORK.
+      The camera features are named because CAMERA implies them as required unless that is denied here.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -37,31 +18,14 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
-    <!--
-      Takes something away from other applications rather than giving anything to this one:
-      it lets MainActivity ask the system to hide their overlay windows for as long as the
-      vault is on screen (Window.setHideOverlayWindows, Android 12 and later), which is the
-      defence against a tap being steered by something drawn over the button. Protection
-      level "normal", so it is granted at install and nobody is ever asked. It is declared
-      because that call throws SecurityException without it; on older versions it is inert.
-    -->
+    <!-- Window.setHideOverlayWindows throws without it. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
-    <!--
-      The autofill service believes a browser about a page's address only if Chrome's own key
-      signed it, and Android shows an application nothing of a package it has not named here.
-    -->
+    <!-- Android hides the signature of a package that is not named here (data/Browsers.kt). -->
     <queries>
         <package android:name="com.android.chrome" />
     </queries>
 
-    <!--
-      The mark is one drawing, `drawable/ic_vault_shield.xml`, placed by the adaptive icon's
-      foreground and by the application's own logo composable. `roundIcon` points at a copy of
-      the same two layers, which some launchers ask for by name; its file exists for that reason
-      alone. The monochrome layer is what an Android 13+ themed home screen tints — without it
-      this application is the one bright tile among monochrome neighbours.
-    -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -73,23 +37,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PassManager">
 
-        <!--
-          allowBackup is false and the extraction rules exclude everything, which is three
-          statements of one decision: the vault must not leave this device by a route the
-          user did not choose. Auto Backup would otherwise copy it to Google's servers, and
-          device-to-device transfer would copy it to a new phone, in both cases without the
-          passphrase and without asking. Export exists for the case where someone actually
-          wants a copy.
-        -->
+        <!-- No backup and no device transfer: the vault leaves only as an export the owner asks for. -->
 
         <!--
-          The activity lives in app/ with the rest of the wiring (ADR-0005), but the name the
-          launcher knows stays com.passmanager.MainActivity: a home-screen icon points at that
-          name, and renaming a launcher activity removes the icon on update. The alias is that
-          name and the only way in from outside; the activity itself is not exported.
-
-          Upright (R-FLOW-30). From Android 16 on, the system ignores this on a screen of 600dp
-          and more, so a tablet with it still turns; an older one stays upright too.
+          Home-screen icons point at com.passmanager.MainActivity, so the alias keeps that name: another
+          one would remove the icon on update. Android 16 ignores the orientation from 600dp up.
         -->
         <activity
             android:name=".app.MainActivity"
@@ -107,21 +59,12 @@
             </intent-filter>
         </activity-alias>
 
-        <!--
-          Where the alarm lands that takes a copied secret back off the clipboard. Copying a
-          password is followed by leaving the app, and a process that has left the screen
-          may be frozen or killed before its own timer fires; the alarm is the timer that
-          does not need it alive. Not exported and with no intent filter: nothing but this
-          application's own PendingIntent can reach it. See data/SecureClipboard.kt.
-        -->
+        <!-- Takes a copied secret back when this process is no longer alive (data/SecureClipboard.kt). -->
         <receiver
             android:name=".data.ClipboardClearReceiver"
             android:exported="false" />
 
-        <!--
-          Android asks this service about the fields of other applications. It is exported so that
-          Android can bind to it, and the permission is one only Android holds.
-        -->
+        <!-- Exported so that Android can bind to it; only Android holds the permission. -->
         <service
             android:name=".app.PassManagerAutofillService"
             android:exported="true"

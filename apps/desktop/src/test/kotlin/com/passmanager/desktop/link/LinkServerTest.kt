@@ -16,10 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/**
- * The server over real sockets on loopback, driven by a [SocketPhone]: the sequence diagram
- * again, this time with TCP, threads and the wall clock in the way.
- */
+/** Over real sockets on loopback. */
 class LinkServerTest {
 
     private val items = listOf(
@@ -137,7 +134,7 @@ class LinkServerTest {
 
     @Test
     fun `R-LINK-07 one machine holds at most two connections and the phone still gets in`() {
-        // Long deadlines: the stranger's silent connections stay pending for the whole test.
+        // Long deadlines keep the stranger's silent connections pending for the whole test.
         val settings = LinkSettings(handshakeDeadlineMs = 30_000, helloDeadlineMs = 30_000)
         val desktop = Desktop(settings)
         desktop.server.start()
@@ -147,7 +144,6 @@ class LinkServerTest {
             assertTrue(closedWithin(stranger[2], 2_000), "a third connection from one address is closed")
             assertTrue(!closedWithin(stranger[0], 300) && !closedWithin(stranger[1], 300), "the first two stay")
 
-            // The phone, on its own address, finds a slot and pairs.
             val phone = SocketPhone(qrText, settings)
             pair(desktop, phone)
         } finally {
@@ -172,7 +168,7 @@ class LinkServerTest {
             garbage.getOutputStream().apply { write(byteArrayOf(0, 1, 2, 3)); flush() }
             assertEquals(-1, garbage.getInputStream().read(), "the server closes on a bad frame")
 
-            // The QR is still live: a real phone pairs afterwards.
+            // The QR is still live.
             val qrText = desktop.await<DesktopLink.Output.ShowQr>().text
             val phone = SocketPhone(qrText, settings)
             pair(desktop, phone)

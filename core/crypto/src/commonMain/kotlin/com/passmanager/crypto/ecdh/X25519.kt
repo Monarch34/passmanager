@@ -5,66 +5,26 @@ import com.passmanager.crypto.random.secureRandomBytes
 import com.passmanager.crypto.wipe
 
 /**
- * X25519 (RFC 7748): Diffie–Hellman on Curve25519, in common Kotlin.
+ * X25519 (RFC 7748) in common Kotlin: Android has it only from API 33, and Apple only in Swift.
  *
- * ### Why this is here and not taken from the platform
- *
- * The rule of this module is that primitives come from the platform and only the
- * composition is shared. X25519 is the third exception, for the same reason as Argon2id
- * and BLAKE2b: two of the three targets do not have it. The JCA offers `XDH` from Java 11,
- * but Android only from API 33 (the floor is 26); Apple has Curve25519 only in CryptoKit,
- * which is Swift-only and unreachable from Kotlin/Native. The alternative to one shared
- * implementation is a bundled provider on Android (eight megabytes in 1.x) and a fourth
- * implementation in Swift, all of which must agree byte for byte with the desktop forever
- * — and a link handshake is exactly the place where "agree byte for byte" is load-bearing.
- *
- * ### What is implemented
- *
- * The Montgomery ladder of RFC 7748 §5 over the field 2^255 − 19, in the representation
- * TweetNaCl uses: sixteen 16-bit limbs held in `Long`s, so a limb product fits in 64 bits
- * and carries are ordinary integer arithmetic. It is not the fastest way to write this — a
- * handshake needs three of these and each costs on the order of a millisecond on a phone,
- * which is fine — but it is the shortest correct one, and short is what a solo maintainer
- * can keep vector-clean.
- *
- * Every conditional on secret data is a mask: the ladder swap is arithmetic
- * (`conditionalSwap`), never a branch, so the sequence of operations does not depend on
- * the scalar. The all-zero output check is done by ORing bytes, as §6.1 prescribes. What
- * this code cannot promise is that a JIT keeps it that way; the design keeps the exposure
- * small by using every key exactly twice and wiping it, so there is no long-lived key
- * for repeated measurement to target.
- *
- * ### Contract
- *
- * - [scalarMultiply] clamps the scalar and masks the u-coordinate's high bit exactly as
- *   §5 says, so any 32 bytes are a valid input and the same input always gives the same
- *   output on every target.
- * - [sharedSecret] refuses the all-zero result that a small-order point produces. RFC 7748
- *   says implementations MAY check; here it is mandatory, because a peer that sends such a
- *   point is either broken or hostile and either way there is no session to have.
- * - Published vectors (§5.2 including the iterated ones, §6.1) run on every target, and on
- *   the JVM the result is also compared against the platform's own `XDH`, which is used as
- *   an oracle and never as the implementation.
+ * The Montgomery ladder of §5 on sixteen 16-bit limbs held in `Long`s, as in TweetNaCl. A condition
+ * on secret data is always a mask, never a branch.
  */
 public object X25519 {
 
     public const val KeySize: Int = 32
 
-    /** A private key: 32 random bytes. Clamping happens at use, so the raw bytes are kept. */
+    /** 32 random bytes; clamping happens at use. */
     public fun generatePrivateKey(): Secret = Secret.adopt(secureRandomBytes(KeySize))
 
-    /** The public key for [privateKey]: X25519(k, 9). */
     public fun publicKey(privateKey: Secret): ByteArray {
         require(privateKey.size == KeySize) { "private key is ${privateKey.size} bytes; X25519 needs $KeySize" }
         return privateKey.reveal { scalarMultiply(it, BasePoint) }
     }
 
     /**
-     * X25519(k, u) for a peer's public key, or `null` if the result is all zero.
-     *
-     * Null rather than an exception, and not distinguishable from any other failure a
-     * handshake reports: which of the small-order points was sent is not information the
-     * sender needs.
+     * Null if the result is all zero, which a small-order public key produces: such a peer gets no
+     * session. The caller erases the result.
      */
     public fun sharedSecret(privateKey: Secret, peerPublicKey: ByteArray): Secret? {
         require(privateKey.size == KeySize) { "private key is ${privateKey.size} bytes; X25519 needs $KeySize" }
@@ -79,11 +39,7 @@ public object X25519 {
         return Secret.adopt(shared)
     }
 
-    /**
-     * The raw function of RFC 7748 §5: `k` is clamped, `u`'s high bit is masked, and the
-     * result is the u-coordinate of the scalar multiple. Exposed for the vector tests; the
-     * two functions above are what callers use.
-     */
+    /** RFC 7748 §5: clamps [scalar] and ignores the high bit of [u]. Public for the test vectors. */
     public fun scalarMultiply(scalar: ByteArray, u: ByteArray): ByteArray {
         require(scalar.size == KeySize && u.size == KeySize)
         val k = scalar.copyOf()
@@ -133,11 +89,8 @@ public object X25519 {
         return out
     }
 
-    // ── Field arithmetic over 2^255 − 19, sixteen 16-bit limbs in Longs ──────────────────
-
     private const val Limbs = 16
 
-    /** The u-coordinate of the base point: 9. */
     private val BasePoint = ByteArray(KeySize).also { it[0] = 9 }
 
     /** (A − 2) / 4 = 121665, the constant in the ladder's doubling step. */
@@ -178,7 +131,7 @@ public object X25519 {
         return out
     }
 
-    /** Propagates carries; the top limb's overflow wraps to the bottom as 38 = 2 · 19. */
+    /** The top limb's overflow wraps to the bottom as 38 = 2 · 19. */
     private fun carry(o: LongArray) {
         for (i in 0 until Limbs) {
             o[i] += 1L shl 16
@@ -222,7 +175,7 @@ public object X25519 {
 
     private fun square(o: LongArray, a: LongArray) = multiply(o, a, a)
 
-    /** Inversion by Fermat: a^(p − 2), with the exponent's two zero bits at positions 2 and 4. */
+    /** a^(p − 2): bits 2 and 4 are the exponent's only zeros. */
     private fun invert(o: LongArray, i: LongArray) {
         val c = i.copyOf()
         for (a in 253 downTo 0) {

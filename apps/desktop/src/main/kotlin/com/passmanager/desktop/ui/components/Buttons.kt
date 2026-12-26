@@ -49,12 +49,7 @@ import com.passmanager.desktop.ui.theme.ButtonShape
 import com.passmanager.desktop.ui.theme.ChipShape
 import com.passmanager.desktop.ui.theme.FieldShape
 
-/**
- * Three weights of button, and only three: the one thing a pane is for, what sits beside it, and
- * what is merely available. Every one is as tall as a field, so a form does not step at its end,
- * and every one shows the hand over it, because on a desk the pointer is how a control says it
- * is one.
- */
+/** The one thing a pane is for. As tall as a field, like the other two buttons. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -63,7 +58,7 @@ fun PrimaryButton(
     enabled: Boolean = true,
     glyph: String? = null,
     destructive: Boolean = false,
-    /** What is under way since it was pressed; it takes no press meanwhile. */
+    /** What it says while its work is under way; it takes no press meanwhile. */
     busy: String? = null,
 ) {
     Button(
@@ -77,7 +72,7 @@ fun PrimaryButton(
                 contentColor = MaterialTheme.colorScheme.onError,
             )
         } else if (busy != null) {
-            // Grey is for a button that can't be used; this one is there to be read (R-ACCESS-11).
+            // Not grey: this label is there to be read.
             ButtonDefaults.buttonColors(
                 disabledContainerColor = MaterialTheme.colorScheme.primary,
                 disabledContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -89,7 +84,6 @@ fun PrimaryButton(
     ) { ButtonLabel(busy ?: text, glyph) }
 }
 
-/** Beside or under the primary action: an outline, so it never competes with it. */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -115,7 +109,7 @@ fun SecondaryButton(
     ) { ButtonLabel(text, glyph) }
 }
 
-/** An action that is available rather than suggested: text in the accent, no container. */
+/** Available rather than suggested. */
 @Composable
 fun QuietButton(
     text: String,
@@ -150,17 +144,7 @@ private fun ButtonLabel(text: String, glyph: String?) {
 
 private val ButtonPadding = PaddingValues(horizontal = Metrics.Space.M.dp, vertical = Metrics.Space.XS.dp)
 
-/**
- * A control that is only a glyph, with its word in a tooltip and in its name.
- *
- * The word is required: a glyph is a guess for anyone meeting it for the first time, and the
- * tooltip is where a desk answers that guess. [selected] marks a control whose place is open,
- * such as Settings while the settings are showing. The glyph is drawn in the quiet ink unless
- * [tint] says otherwise: a row of glyphs beside a value must not outweigh the value.
- *
- * TooltipArea is still marked experimental; it is the desktop's only tooltip that needs no
- * Material 3 experimental API as well, and it is used here and in [EndedText], nowhere else.
- */
+/** [label] is its tooltip and its accessible name. [selected] marks a control whose page is open. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IconAction(
@@ -209,7 +193,7 @@ fun IconAction(
     }
 }
 
-/** Text that may be cut short, never without a way to read it: the pointer resting on it shows it whole. */
+/** Text that may be cut short; the tooltip then shows it whole. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EndedText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, maxLines: Int = 1) {
@@ -256,7 +240,6 @@ private const val TooltipDelayMs = 450
 private val TooltipShape = RoundedCornerShape(Metrics.Radius.CHIP.dp)
 private val IconActionShape = RoundedCornerShape(Metrics.Radius.TILE.dp)
 
-/** One kind of entry in a filter or a picker. Selected is filled; the rest are outlines. */
 @Composable
 fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
@@ -285,21 +268,12 @@ fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/**
- * Sized so "All" and the five kinds fit one line of the list pane: measured in Inter at 12sp,
- * the six chips with their gaps come to 323dp of the 328 the pane leaves inside its margins.
- */
+/** Sized so that "All" and the five kinds fit one line of the list pane: 323 of its 328 dp. */
 private const val ChipHeight = 28
 private const val ChipPadding = 10
 
-/** The gap between chips in a row of them. */
 const val ChipGap = 6
 
-/**
- * A choice of one from a few, all of them visible: the theme, a timeout, which vault the window
- * shows. A row of chips says the same thing with more ink; a menu hides the answer that is
- * already in force.
- */
 @Composable
 fun <T> SegmentedControl(
     options: List<Pair<T, String>>,
@@ -320,8 +294,6 @@ fun <T> SegmentedControl(
                 Modifier
                     .heightIn(min = (Metrics.Size.FIELD_DESKTOP - 2 * SegmentInset).dp)
                     .clip(SegmentShape)
-                    // Filled as every chosen thing here is: a chip, a row, an open Settings. A plain
-                    // surface was the lighter step in the light theme and the darker one in the dark.
                     .background(if (chosen) colours.secondaryContainer else Color.Transparent)
                     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) })
                     .pointerHoverIcon(PointerIcon.Hand)

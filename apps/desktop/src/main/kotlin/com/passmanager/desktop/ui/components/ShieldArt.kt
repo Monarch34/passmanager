@@ -37,43 +37,25 @@ import java.awt.image.BufferedImage
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
-/**
- * The brand mark: the vault shield on a rounded mint plate.
- *
- * The drawing is the phone's own file, `ic_vault_shield.xml`, which the build packs as a
- * resource, and [drawMark] is the only thing that draws it here. So the window, the dock,
- * the menu entry, the installer and the phone show one shield, and an edit to it reaches all.
- *
- * The plate is the fixed [Palette.LIGHT_PRIMARY_CONTAINER] in *both* themes: the shield is fixed
- * light-scheme colour, and on the dark scheme's container it measured 1.22:1.
- */
+/** The phone's own drawing, `ic_vault_shield.xml`, on a mint plate that is the same in both themes. */
 @Composable
 fun AppShieldLogo(size: Dp, modifier: Modifier = Modifier) {
-    // Keyed on the pixel size, so a 150% display, or a drag to one, draws it again rather than
-    // stretching a stale raster.
+    // Keyed on pixels: on a denser screen it is drawn anew, not stretched.
     val px = with(LocalDensity.current) { size.roundToPx() }
     Image(mark(px), contentDescription = "PassManager", modifier = modifier.size(size))
 }
 
-/** The mark at each size a taskbar, a dock or an installer asks for. */
-fun appIcons(): List<BufferedImage> = listOf(16, 24, 32, 48, 64, 128, 256).map { px ->
+/** At each size a taskbar, a dock or an installer asks for. */
+fun appIcons(sizes: List<Int> = listOf(16, 24, 32, 48, 64, 128, 256)): List<BufferedImage> = sizes.map { px ->
     if (px <= KeptPx) mark(px).toAwtImage() else drawMark(px).run { toAwtImage().also { asSkiaBitmap().close() } }
 }
 
-/**
- * The mark at [px] pixels a side. Each size is drawn once and kept: the first drawing takes 70 ms,
- * and [appIcons], called before there is a window, leaves the small ones done.
- * Nothing over [KeptPx] is kept: only a dock asks for it, and it is nine tenths of the memory.
- */
+/** Each size is drawn once and kept, except over [KeptPx]: those are rarely asked for and take most of the memory. */
 private fun mark(px: Int): ImageBitmap = marks.computeIfAbsent(px, ::drawMark)
 
 private val marks = ConcurrentHashMap<Int, ImageBitmap>()
 
-/**
- * Draws the mark for exactly [px] pixels a side: large first, then halved until it fits, so every
- * pixel is the average of what lies under it. The circuit lines are a seventh of a pixel wide at
- * 16 px, and drawn directly they come and go with where they happen to fall.
- */
+/** Drawn large, then halved until it fits: drawn directly at 16 px, the thin circuit lines come and go. */
 private fun drawMark(px: Int): ImageBitmap {
     val times = (LargePx / px).takeHighestOneBit().coerceAtLeast(1)
     val side = px * times
@@ -85,7 +67,7 @@ private fun drawMark(px: Int): ImageBitmap {
     return generateSequence(large, ::halved).first { it.width == px }
 }
 
-/** Half the size, and [image] is let go: linear filtering at exactly a half is the average of four pixels. */
+/** Closes [image]. Linear filtering at exactly half is the average of four pixels. */
 private fun halved(image: ImageBitmap): ImageBitmap {
     val half = ImageBitmap(image.width / 2, image.height / 2)
     val linear = Paint().apply { filterQuality = FilterQuality.Low }
@@ -94,19 +76,14 @@ private fun halved(image: ImageBitmap): ImageBitmap {
     return half
 }
 
-/**
- * Whole pixels between the shield and the plate's top and bottom, so its tip and its cap are
- * sharp. From [FullPx] up the shield has the share of the plate it has on the phone; below, it
- * takes more of it, because there the plate is the part that can be spared: all but the hairline
- * and one clear pixel inside it.
- */
+/** Whole pixels, so that the shield's tip and cap are sharp. Below [FullPx] the shield takes a larger share of the plate. */
 private fun shieldMargin(px: Int): Int {
     val smallness = ((FullPx - px) / (FullPx - SmallestPx).toFloat()).coerceIn(0f, 1f)
     val share = lerp(Logo.FILL_FRACTION, SmallestShare, smallness)
     return (px * (1 - share) / 2).roundToInt().coerceAtLeast(2)
 }
 
-/** The hairline is what shows the plate on a light window, where the mint alone measures 1.1:1. */
+/** The hairline shows the plate on a light window, where the mint alone has almost no contrast. */
 private fun DrawScope.drawPlate(edge: Float) {
     val radius = size.width * Logo.PLATE_RADIUS_PERCENT / 100
     drawRoundRect(Color(Palette.LIGHT_PRIMARY_CONTAINER), cornerRadius = CornerRadius(radius))
@@ -130,7 +107,7 @@ private fun DrawScope.drawShield(margin: Float) {
     }
 }
 
-/** One `<path>` of the phone's drawing. */
+/** One `<path>` of the drawing. */
 private class Part(val path: Path, val colour: Color, val style: DrawStyle)
 
 private val shield: List<Part> by lazy {
@@ -156,7 +133,7 @@ private val Colours = mapOf(
     "@color/logo_circuit_right" to Color(LogoPalette.CIRCUIT_RIGHT),
 )
 
-/** The box the drawing fills, in its own units. */
+/** The drawing's bounds, in its own units. */
 private const val ArtLeft = 60f
 private const val ArtTop = 135f
 private const val ArtWidth = 280f

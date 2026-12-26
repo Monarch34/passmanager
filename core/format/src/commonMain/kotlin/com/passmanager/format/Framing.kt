@@ -1,13 +1,6 @@
 package com.passmanager.format
 
-/**
- * Big-endian integer reads and writes, bounds-checked.
- *
- * Every one of these runs on bytes an attacker supplied, before anything has been
- * authenticated. A read that runs off the end of the array must produce a typed "this file
- * is short" answer and not an `IndexOutOfBoundsException` escaping from inside a parser, so
- * the reader checks the remaining length itself rather than letting the array do it.
- */
+/** Big-endian. These do not check bounds: call [has] first, since the bytes are untrusted. */
 internal fun ByteArray.u8(offset: Int): Int = this[offset].toInt() and 0xff
 
 internal fun ByteArray.u16(offset: Int): Int =
@@ -35,6 +28,5 @@ internal fun ByteArray.putU32(offset: Int, value: Long) {
     this[offset + 3] = value.toByte()
 }
 
-/** True when [count] bytes can be read at [offset] without running past the end. */
 internal fun ByteArray.has(offset: Int, count: Int): Boolean =
     offset >= 0 && count >= 0 && offset.toLong() + count <= size.toLong()

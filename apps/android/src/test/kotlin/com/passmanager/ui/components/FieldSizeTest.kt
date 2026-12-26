@@ -19,18 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * How tall the things you type into actually are.
- *
- * Written because they were wrong and nobody could see it: a field whose height comes out of its
- * padding plus whatever line height the theme happens to give it is a number nobody chose, and
- * the screens ended up with fields of three different heights that all looked "about right" in a
- * picture. So the height is measured, in density-independent pixels, and pinned.
- *
- * The rule the numbers express: a single-line field is exactly [Metrics.Size.FIELD] tall at the
- * default font size, and **grows** from there when the system font is larger. A fixed height
- * would clip the text of the people who need it biggest.
- */
+/** In dp. A field grows with the system font: a fixed height would clip large text. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -74,13 +63,13 @@ class FieldSizeTest {
 
     @Test
     fun `R-FLOW-34 a field is as tall while its secret is hidden as when it is shown`() {
-        // At a text size at which nothing but its two lines makes the field as tall as it is.
+        // At a text size at which only its two lines give the field its height.
         fun height(revealed: Boolean) =
             measure(fontScale = 2f) { PanelField("Passphrase", "correct horse", {}, it, secret = true, revealed = revealed) }
         assertEquals(height(revealed = true), height(revealed = false))
     }
 
-    /** Composes one thing on the small phone and returns its height in dp. */
+    /** The height in dp, on the small phone. */
     private fun measure(fontScale: Float = 1f, content: @Composable (Modifier) -> Unit): Int {
         var height = 0
         ScreenRenderer.render(Phones.first(), dark = false, hasCamera = true, fontScale = fontScale) {

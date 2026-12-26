@@ -54,7 +54,7 @@ class WindowDefencesTest {
         val card = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val focus = FocusRequester()
         card.runOnUiThread {
-            card.setVaultContent { PassManagerTheme { ExpiryField("0930", {}, {}, focus) } }
+            card.setVaultContent(used = {}) { PassManagerTheme { ExpiryField("0930", {}, {}, focus) } }
         }
         rule.onNodeWithContentDescription("Choose the month and year").performClick()
         rule.waitForIdle()

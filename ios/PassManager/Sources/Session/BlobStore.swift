@@ -1,16 +1,7 @@
 import Foundation
 import PassManagerKit
 
-/// Attachments, one file each, in a directory of their own.
-///
-/// The directory is exactly what it appears to be: a count of attachments and nothing else.
-/// Every file is named by its random identifier, and every other fact about it — the
-/// filename, the type, the size, the item it belongs to — is inside its seal.
-///
-/// `readPrefix` genuinely reads a prefix rather than a whole file and then trimming it. That
-/// is the whole point of the method: listing an item's attachments needs each one's details
-/// and none of their contents, and pulling five megabytes off the disk to draw a row would
-/// make opening an item with a few scans attached noticeably slow.
+/// Attachments, one file each, named by a random identifier; everything else about one is inside its seal.
 final class BlobStore: NSObject, BlobFileStore {
 
     private let directory: URL
@@ -20,8 +11,6 @@ final class BlobStore: NSObject, BlobFileStore {
         directory = base.appendingPathComponent("blobs", isDirectory: true)
         super.init()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // On the directory, which covers everything in it, and again on each file as it is
-        // written: an attachment is a scan of a passport more often than it is anything else.
         BackupExclusion.apply(to: directory)
     }
 
@@ -48,9 +37,7 @@ final class BlobStore: NSObject, BlobFileStore {
         let temporary = directory.appendingPathComponent(id + Self.writing)
         try? FileManager.default.removeItem(at: temporary)
 
-        // The protection class is set at creation, on the temporary file, because a move
-        // carries the source's class onto the destination. Set afterwards, the first write
-        // would silently and permanently downgrade the attachment.
+        // The protection class is set at creation, because the move carries it onto the destination.
         guard FileManager.default.createFile(
             atPath: temporary.path,
             contents: nil,
@@ -81,11 +68,8 @@ final class BlobStore: NSObject, BlobFileStore {
         }
     }
 
-    /// Refuses anything that is not a bare identifier.
-    ///
-    /// The name comes from inside a file this app wrote, but a container is a thing someone
-    /// can hand over: without this, a crafted identifier of `../Preferences/x` would make a
-    /// read or a delete escape this directory.
+    /// Traps on anything but a bare identifier: one like `../Preferences/x`, from a crafted file, would
+    /// read or delete outside this directory.
     private func file(_ id: String) -> URL {
         precondition(Self.isIdentifier(id), "an attachment identifier is lower-case hexadecimal")
         return directory.appendingPathComponent(id)

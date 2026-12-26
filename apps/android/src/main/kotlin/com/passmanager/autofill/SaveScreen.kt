@@ -24,7 +24,6 @@ import com.passmanager.ui.components.inertWhileAndJustAfter
 import com.passmanager.ui.components.rememberArmed
 import com.passmanager.ui.components.sidesPadding
 
-/** The open vault as a typed password sees it: which login of its site gets it, or a new one. */
 @Composable
 fun SaveScreen(model: SaveModel, onClose: () -> Unit) {
     val draft = model.account.draft
@@ -95,7 +94,6 @@ private fun newPassword(login: VaultItem): String {
         MayBeRefused
 }
 
-/** Said before a typed password takes the place of a saved one. */
 internal const val MayBeRefused = "Android also asks when a site refuses a password, so make sure this one works."
 
 private fun newUsername(login: VaultItem, typed: String): String {

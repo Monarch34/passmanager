@@ -16,25 +16,17 @@ targets:
     sources:
       - path: Sources
     dependencies:
-      # The Kotlin core, assembled by `./gradlew assemblePassManagerKitXCFramework`
-      # before this project is built. It is a STATIC framework, so it is linked and not
-      # embedded — embedding a static framework produces a bundle the loader will not
-      # accept.
+      # Built by `./gradlew assemblePassManagerKitXCFramework`. Static, so linked and not embedded:
+      # the loader refuses a bundle with a static framework inside.
       - framework: ../framework/build/XCFrameworks/release/PassManagerKit.xcframework
         embed: false
         link: true
-      # The attachment viewer draws a PDF straight from memory with PDFDocument(data:),
-      # which is the whole reason no decrypted document is ever written to disk. Swift
-      # autolinks system frameworks, so this is belt and braces — and cheap insurance
-      # against a toolchain that decides otherwise.
       - sdk: PDFKit.framework
     info:
       path: Generated-Info.plist
       properties:
         CFBundleDisplayName: PassManager
-        # Listed explicitly. A custom `info.properties` block replaces XcodeGen's defaults
-        # rather than adding to them, so MARKETING_VERSION does not reach the bundle on its
-        # own — the first build shipped a v2 app announcing itself as 1.0.
+        # Needed: a custom `info.properties` block replaces XcodeGen's defaults, version included.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
@@ -42,9 +34,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # The app defines the format rather than merely reading it, so the type is
-        # exported rather than imported. Without this the Files picker greys out every
-        # vault the app itself wrote.
+        # Exported, since the app defines the format; without it the Files picker greys out vaults.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.passmanager.pmvault
             UTTypeDescription: PassManager encrypted vault
@@ -57,22 +47,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.passmanager.ios
         PRODUCT_NAME: PassManager
-        MARKETING_VERSION: "2.4.0"
-        CURRENT_PROJECT_VERSION: "20400"
+        MARKETING_VERSION: "2.5.0"
+        CURRENT_PROJECT_VERSION: "20500"
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1"
-        # AD-HOC SIGNED, DELIBERATELY — this is what gives the app a Keychain.
-        #
-        # `CODE_SIGNING_ALLOWED: NO` also skips ProcessProductPackaging, so the
-        # entitlements never reach the binary, the app runs with no
-        # `application-identifier`, and therefore has no keychain access group. A
-        # `SecItemAdd` then has nowhere to put the item whatever protection class it asks
-        # for — and an app that cannot write to the Keychain cannot create a vault.
-        #
-        # `-` is the ad-hoc identity: no certificate, no team, no provisioning profile,
-        # and a simulator checks none of the three. Signing is not REQUIRED, so a machine
-        # with no unlocked identity still builds; it is merely ALLOWED, which is all it
-        # takes for the entitlements to be embedded. A device build needs real settings.
+        # Signed ad hoc, without certificate or team, so that the entitlements are embedded. Without
+        # them the app has no keychain access group and cannot use the Keychain. A device
+        # build needs a real identity.
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: "-"

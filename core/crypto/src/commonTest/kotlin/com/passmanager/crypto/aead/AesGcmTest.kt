@@ -11,21 +11,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * AES-256-GCM against the standard test cases, on every target.
- *
- * On the JVM and Android these check that the platform provider is being driven correctly —
- * the right tag length, the associated data actually fed in, the nonce not reinterpreted.
- * On Apple they check considerably more, because there the mode is assembled here out of
- * Apple's AES and this module's GHASH. That assembly is also tested on the JVM, with the
- * JVM's AES block, against every NIST vector of this shape and against the platform's GCM
- * (`GcmConstructionTest`); here, on a Mac, these vectors are what checks the CommonCrypto
- * call around it.
- *
- * That difference is also why the same tests run everywhere rather than being written per
- * platform: two platforms agreeing with the specification is what makes them agree with
- * each other.
- */
+/** On Apple this is what checks the CommonCrypto call around [GcmConstruction]. */
 class AesGcmTest {
 
     private val zeroKey = Secret.of(
@@ -35,7 +21,6 @@ class AesGcmTest {
         hex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308")
     )
 
-    /** Test case 13: no plaintext and no associated data — the tag alone. */
     @Test
     fun `vector 13 - an empty message`() {
         assertEquals(
@@ -44,7 +29,6 @@ class AesGcmTest {
         )
     }
 
-    /** Test case 14: exactly one block of plaintext. */
     @Test
     fun `vector 14 - exactly one block`() {
         assertEquals(
@@ -53,13 +37,7 @@ class AesGcmTest {
         )
     }
 
-    /**
-     * Test case 16: sixty bytes of plaintext, so the final counter block is partial, and
-     * twenty bytes of associated data, which is not a whole number of blocks either. Both
-     * of those are zero-padded before they reach the authenticator, and each is padded
-     * separately — the one place a plausible implementation gets a correct-looking answer
-     * for the wrong reason.
-     */
+    /** The message and the associated data both end in a partial block, and each is padded separately. */
     @Test
     fun `vector 16 - a partial final block with associated data`() {
         assertEquals(
@@ -73,15 +51,6 @@ class AesGcmTest {
         )
     }
 
-    /**
-     * Associated data is authenticated and not encrypted, which is the entire reason it
-     * exists: a container can keep its version and its derivation parameters readable
-     * before anything is decrypted, and still detect an edit.
-     *
-     * Stated as a property rather than a second published vector, because the property is
-     * what the format module will depend on: same key, same nonce, same plaintext, and the
-     * ciphertext must be byte-identical while the tag must not be.
-     */
     @Test
     fun `associated data changes the tag and nothing else`() {
         val withAad = AesGcm.seal(
@@ -97,12 +66,7 @@ class AesGcmTest {
         assertNotEquals(withoutAad.substring(ciphertextLength), withAad.substring(ciphertextLength))
     }
 
-    /**
-     * Lengths either side of every block boundary, for both the message and the associated
-     * data. Counter-block arithmetic and GHASH's zero padding are the two places an
-     * Apple-only bug can hide, and both are boundary conditions: a partial final block, an
-     * exactly-full one, and an associated-data length that is not a multiple of sixteen.
-     */
+    /** Partial, exactly full and just-over blocks, for the message and the associated data. */
     @Test
     fun `round trips at every boundary length`() {
         val key = Secret.random(AesGcm.KeySize)
@@ -124,11 +88,6 @@ class AesGcmTest {
         }
     }
 
-    /**
-     * Every way of altering a sealed message must fail, including altering the associated
-     * data that was never encrypted. If associated data were authenticated in name only, a
-     * round trip would still succeed and only this test would notice.
-     */
     @Test
     fun `R-CRYPTO-03 rejects anything that was altered`() {
         val key = Secret.random(AesGcm.KeySize)
@@ -146,7 +105,6 @@ class AesGcmTest {
         assertNull(AesGcm.open(Secret.random(AesGcm.KeySize), nonce, sealed, aad), "key")
     }
 
-    /** Shorter than a tag is malformed, not merely unauthentic, and must not throw. */
     @Test
     fun `rejects input too short to contain a tag`() {
         val key = Secret.random(AesGcm.KeySize)
@@ -156,10 +114,6 @@ class AesGcmTest {
         }
     }
 
-    /**
-     * Sizes are fixed by this module rather than chosen by the caller, so that a container
-     * can never negotiate its way down to a 4-byte tag or a 16-byte key.
-     */
     @Test
     fun `rejects key and nonce sizes other than the fixed ones`() {
         val nonce = secureRandomBytes(AesGcm.NonceSize)

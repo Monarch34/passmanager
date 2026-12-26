@@ -44,14 +44,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * What the editor does with a file is held in the editor until Save, like everything else
- * typed into it (R-ATTACH-06): a new entry takes files before it exists, Save writes them with
- * it, and an editor closed without saving leaves the vault as it found it.
- *
- * The file is picked the way the owner picks one: the editor's own button, the system
- * picker's answer delivered back to the activity, the editor reading what it names.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk], qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -60,7 +52,7 @@ class EditorAttachmentDraftTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** Names a picked file the way a document provider does: by the last part of its address. */
+    /** Names a file by the last part of its address. */
     class PickedFiles : ContentProvider() {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor =
@@ -85,7 +77,6 @@ class EditorAttachmentDraftTest {
         return app
     }
 
-    /** A note already holding [kept], open in the editor. */
     private fun editorOnANoteWithAFile(): Pair<AppHost, VaultItem> {
         val app = openVault()
         val note = VaultItem(ItemId.random(), 1, 1, ItemPayload.Note("Home Wi-Fi", notes = SecretText.of("Lovelace-5G")))
@@ -97,7 +88,6 @@ class EditorAttachmentDraftTest {
         return app to note
     }
 
-    /** Presses "Add file" and answers the system picker with [name]. */
     private fun pick(name: String) {
         val uri = Uri.parse("content://$Authority/$name")
         shadowOf(application.contentResolver).registerInputStream(uri, ByteArrayInputStream(Content))

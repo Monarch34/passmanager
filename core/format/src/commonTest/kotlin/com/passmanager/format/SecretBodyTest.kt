@@ -17,10 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * The body read and written from bytes (ADR-0013 §1) against the kotlinx path it replaces,
- * which is still [VaultBodyCodec]'s `String` codec: the same bytes out, the same contents in.
- */
+/** Against [VaultBodyCodec]'s `String` path: the same bytes out, the same contents in. */
 class SecretBodyTest {
 
     private fun id(n: Int) = ItemId.parse("00000000-0000-4000-8000-" + n.toString().padStart(12, '0'))!!
@@ -59,7 +56,7 @@ class SecretBodyTest {
         return body to preserved
     }
 
-    /** The JSON the plaintext carries: as many bytes as its length says, without the padding after them. */
+    /** The JSON alone, without its length and padding. */
     private fun written(body: VaultBody, preserved: JsonObject): ByteArray =
         SecretBody.encode(body, preserved).use { secret -> secret.reveal { it.copyOfRange(4, 4 + it.u32(0).toInt()) } }
 
@@ -134,10 +131,8 @@ class SecretBodyTest {
     }
 
     /**
-     * Damaged bodies, made by mutating real ones with ASCII: the new reader fails exactly when
-     * the old one did, and otherwise reads the same contents. ASCII keeps both readers on
-     * valid UTF-8; escaped lone surrogates are skipped, because the old path turned them into
-     * different bytes on the JVM and on iOS.
+     * The new reader must fail exactly when the old one does. The mutations are ASCII, so both see valid
+     * UTF-8. Escaped lone surrogates are skipped: the old path read them differently on JVM and iOS.
      */
     @Test
     fun `R-CRYPTO-05 damaged bodies are read as the old reader read them`() {

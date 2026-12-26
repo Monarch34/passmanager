@@ -17,10 +17,7 @@ import com.passmanager.desktop.ui.components.SheetConfirm
 import com.passmanager.desktop.ui.components.rememberChosenPassphrase
 import com.passmanager.domain.password.PassphrasePolicy
 
-/**
- * A passphrase asked for in a sheet. [repeated] asks for it twice and holds it to the length
- * rule — a rule for a passphrase being *chosen*, never for one being *entered*.
- */
+/** [repeated] asks twice and applies the length rule: for a passphrase being chosen, never for one being entered. */
 @Composable
 internal fun PassphraseSheet(
     title: String,
@@ -30,9 +27,9 @@ internal fun PassphraseSheet(
     onSubmit: (String, String) -> Unit,
     repeated: Boolean = true,
     askCurrent: Boolean = false,
-    /** Set while the passphrase is being tried. The sheet stays, for one that was mistyped. */
+    /** The sheet stays open while the passphrase is tried, for one that was mistyped. */
     busy: Boolean = false,
-    /** What went wrong with the passphrase that opens something, said under that passphrase. */
+    /** What was wrong with the passphrase that opens something. */
     problem: String? = null,
 ) {
     var current by remember { mutableStateOf("") }
@@ -45,8 +42,7 @@ internal fun PassphraseSheet(
     fun submit() {
         if (busy) return
         asked = true
-        // Asked of both before either is acted on, so that one press names every gap; the caret
-        // ends on the first.
+        // Both are checked before either is acted on, so that one press names every gap.
         val chosenWell = !repeated || chosen.check()
         val entered = if (askCurrent) current else chosen.typed
         if (entered.isEmpty()) first.requestFocus() else if (chosenWell) onSubmit(current, chosen.typed)
@@ -54,7 +50,7 @@ internal fun PassphraseSheet(
     fun cancel() {
         if (!busy) onCancel()
     }
-    // A click on the answer took the keyboard from the field that is now to be put right.
+    // The click on the button took the focus from the field.
     LaunchedEffect(problem) { if (problem != null) first.requestFocus() }
 
     Sheet(

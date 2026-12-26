@@ -1,20 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Monochrome layer for Android 13+ themed icons. The launcher keeps only this drawable's alpha
-  channel and then tints it, so the mark has to be one flat silhouette with the keyhole punched out
-  via evenOdd; painting the keyhole in a second colour would only become more silhouette.
-
-  The group transform is the same one ic_launcher_foreground.xml's insets produce (translate
-  24.0/8.625, scale 0.15), so the themed icon registers with the full-colour one instead of sitting
-  a few units off it.
-
-  This is a simplification of ic_vault_shield.xml, not a copy: the V wings, the circuit traces and
-  the inner shield are dropped on purpose, because at themed-icon size they close into the body and
-  read as noise. Do not resync it from the launcher paths. The two subpaths — outer outline and
-  keyhole — must never be allowed to overlap, because evenOdd would refill the overlap.
-
-  The pathData below is byte-identical to ic_notification_shield.xml's and must stay that way.
--->
+<!-- Themed icons use only the alpha: one flat silhouette, the keyhole cut out by evenOdd, so the two
+     subpaths must not overlap. Simpler than ic_vault_shield.xml on purpose; its transform is the one
+     ic_launcher_foreground.xml's insets produce. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"

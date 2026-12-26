@@ -22,17 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/**
- * The files this application carries, and proof that Android can actually use them.
- *
- * Written before anything is set in Inter, and deliberately so. A font that fails to load is
- * not an error anyone sees: Compose's loader answers with the platform default, the screen
- * still draws, and the only symptom is that the application looks like every other application.
- * The pictures the render tests save would be equally quiet about it — they are drawn by this
- * same machine, so a face missing here would be missing there too and the two would agree with
- * each other while disagreeing with the phone. So the first thing the type phase does is ask
- * the resolver for each of the four files by itself and measure what comes back.
- */
+/** A font that fails to load is no error: the platform's default is drawn instead, in the render tests too. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -83,9 +73,7 @@ class BundledFilesTest {
             assertNotEquals(defaultWidth, width, "weight ${face.weight} measures exactly like the default")
             widths[face.weight] = width
         }
-        // Four files, four sets of outlines. If two weights measure the same the resolver
-        // answered one request with another's file, which is the failure this phase exists
-        // to catch: nothing on screen would look wrong, only flat.
+        // Two that measure the same would mean that one request was answered with another's file.
         assertEquals(4, widths.values.toSet().size, "the four weights are not four faces: $widths")
         assertTrue(
             widths.getValue(700) > widths.getValue(400),
@@ -93,11 +81,7 @@ class BundledFilesTest {
         )
     }
 
-    /**
-     * The text that must survive Android 12's 'Bold text' setting, which adds 300 to every
-     * requested weight: a screen asking for Regular asks for Bold, and this is the file that
-     * answers. Without it the resolver would hand back the heaviest face present for both.
-     */
+    /** Android 12's "Bold text" setting adds 300 to every weight, so Regular is answered with Bold. */
     @Test
     fun `the weight a phone in Bold text mode asks for is a file of its own`() {
         assertNotEquals(
@@ -109,8 +93,7 @@ class BundledFilesTest {
 
     private fun resolve(face: Bundled.Face): Typeface {
         val weight = FontWeight(face.weight)
-        // One file per family, so what comes back can only have come from this file, and no
-        // synthesis, so a missing file cannot be papered over with a faked slant or weight.
+        // One file per family and no synthesis, so what comes back can only be this file.
         val family = FontFamily(Font(fontIds.getValue(face), weight))
         val resolver = createFontFamilyResolver(context)
         return resolver.resolve(family, weight, FontStyle.Normal, FontSynthesis.None).value as Typeface

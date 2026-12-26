@@ -12,12 +12,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.fail
 
 /**
- * A phone made of a `PhoneLink` and a real socket, for driving a [LinkServer] over loopback.
- *
- * Everything the machine says is queued; a test waits for the output it expects with a
- * timeout, so a stalled protocol fails in seconds rather than hanging the build. Loopback is
- * not a private address and the QR parser would refuse it, so the QR is decoded directly —
- * the address check is the parser's job and is tested there.
+ * A `PhoneLink` on a real socket. The QR is decoded directly, because the parser refuses loopback: it is no private
+ * address.
  */
 class SocketPhone(qrText: String, settings: LinkSettings = LinkSettings(), private val clock: () -> Long = System::currentTimeMillis) {
 
@@ -28,7 +24,6 @@ class SocketPhone(qrText: String, settings: LinkSettings = LinkSettings(), priva
     private var socket: Socket? = null
     private val lock = Any()
 
-    /** Connects and runs the handshake's first message. */
     fun connect(address: InetAddress, port: Int, reconnect: Boolean = false) {
         val socket = Socket(address, port).also { it.tcpNoDelay = true }
         this.socket = socket
@@ -36,7 +31,7 @@ class SocketPhone(qrText: String, settings: LinkSettings = LinkSettings(), priva
         apply(if (reconnect) link.reconnect(clock()) else link.start(clock()))
     }
 
-    /** Drops the socket without a goodbye, as a Wi-Fi hiccup would. */
+    /** Drops the socket without a goodbye. */
     fun cut() {
         socket?.let { runCatching { it.close() } }
         socket = null
@@ -45,7 +40,7 @@ class SocketPhone(qrText: String, settings: LinkSettings = LinkSettings(), priva
 
     fun act(action: (PhoneLink, Long) -> List<PhoneLink.Output>) = apply(action(link, clock()))
 
-    /** The next output of type [T], or a failure after [seconds]. Outputs of other types are consumed. */
+    /** Fails after [seconds]. Outputs of other types are consumed. */
     inline fun <reified T : PhoneLink.Output> await(seconds: Long = 10): T {
         val deadline = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() < deadline) {

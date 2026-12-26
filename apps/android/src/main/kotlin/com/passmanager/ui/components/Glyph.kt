@@ -18,18 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.passmanager.design.GlyphPaths
 import com.passmanager.design.Metrics
 
-/**
- * A glyph from the shared vocabulary, drawn from its path data.
- *
- * This is the whole icon layer: this one file instead of a library of eleven thousand
- * classes, which measured +6.4 MB on the debug APK to draw thirty shapes. `core/design` holds
- * the geometry as text and the desktop turns the same strings into the same curves, so the two
- * applications cannot drift.
- *
- * [label] is not optional by accident. An icon-only control is unusable with a screen reader
- * unless something says what it does, and the compiler is a better reminder than a review.
- * Pass null only for a glyph that repeats a word already beside it.
- */
+/** [label] is what a screen reader says; null only for a glyph that repeats a word beside it. */
 @Composable
 fun Glyph(
     name: String,
@@ -41,18 +30,12 @@ fun Glyph(
     Icon(painters.getOrPut(name) { GlyphPainter(name) }, contentDescription = label, modifier.size(size.dp), tint = tint)
 }
 
-/**
- * One painter for each glyph, for as long as the application runs. Compose's own painter for a
- * vector belongs to the one place it is drawn and first draws itself into a bitmap: the list
- * paid for that again with every row that scrolled into sight.
- */
+/** Kept for the life of the application: Compose's own painter would draw its bitmap again for every row. */
 private val painters = HashMap<String, GlyphPainter>()
 
 private class GlyphPainter(name: String) : Painter() {
     private val path = PathParser().parsePathString(requireNotNull(GlyphPaths.of(name)) { "no glyph named \"$name\"" }).toPath()
 
-    // Mirrored in a right-to-left layout only for the glyphs that point somewhere; the library's
-    // own classification, carried across by the generator.
     private val autoMirror = name in GlyphPaths.autoMirrored
     private var ink: ColorFilter? = null
 
@@ -72,5 +55,5 @@ private class GlyphPainter(name: String) : Painter() {
     }
 }
 
-/** The side of the square every path is written in, whatever size it is drawn at. */
+/** The side of the square every path is written in. */
 private const val Canvas = 24f

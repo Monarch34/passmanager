@@ -2,10 +2,7 @@ package com.passmanager.data
 
 import android.content.pm.PackageManager
 
-/**
- * The browsers whose word about a page's address is believed. A browser is known by the certificate
- * it is signed with; anyone may take its name.
- */
+/** The browsers believed about a page's address, known by their signing certificate: anyone may take the name. */
 class Browsers(private val packages: PackageManager) {
 
     /** The manifest's `<queries>` has to name a package, or Android reports it as signed by nothing. */

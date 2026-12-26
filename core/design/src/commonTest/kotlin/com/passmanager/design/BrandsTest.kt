@@ -23,8 +23,6 @@ class BrandsTest {
     private fun brandOf(address: String, name: String = ""): String? =
         brandsFor(bundle, listOf(BrandQuery(address, name))).single()?.slug
 
-    // ── R-ICON-03: the address names the brand ──────────────────────────────
-
     @Test
     fun `R-ICON-03 brand is the one whose domain the address is`() {
         assertEquals("github", brandOf("github.com"))
@@ -56,8 +54,6 @@ class BrandsTest {
         assertEquals(listOf("gmail", null, "paypal"), found.map { it?.slug })
     }
 
-    // ── R-ICON-04: the brand's name elsewhere in the address ────────────────
-
     @Test
     fun `R-ICON-04 brand is absent when the brand's domain is followed by another`() {
         assertNull(brandOf("https://paypal.com.evil.tr/login"))
@@ -78,8 +74,6 @@ class BrandsTest {
         // The first a is Cyrillic U+0430.
         assertNull(brandOf("https://pаypal.com/"))
     }
-
-    // ── R-ICON-05: no address, so the name decides ──────────────────────────
 
     @Test
     fun `R-ICON-05 brand is found when address is blank and name is the brand's title in any case`() {
@@ -102,16 +96,12 @@ class BrandsTest {
         assertEquals("isbankasi", brandOf("", name = "İŞBANK"))
     }
 
-    // ── R-ICON-10: a brand whose logo the bundle does not carry ─────────────
-
     @Test
     fun `R-ICON-10 brand has its colour and no path when the bundle carries no logo for it`() {
         val brand = brandsFor(bundle, listOf(BrandQuery("https://www.isbank.com.tr/", ""))).single()
         assertEquals(0xFF1A3050, brand?.colour)
         assertNull(brand?.path)
     }
-
-    // ── R-ICON-06: a logo is legible on its own tile ────────────────────────
 
     @Test
     fun `R-ICON-06 brand mark clears 3 to 1 on its tile for every colour on the light theme`() {
@@ -139,9 +129,8 @@ class BrandsTest {
         assertTrue(abs(hue(brandMark(spotify, dark = false)) - hue(spotify)) < 2.0)
     }
 
-    // ── helpers: the same arithmetic DesignTest uses, kept apart on purpose ──
-
-    /** 4,096 colours: every channel in steps of 17, which includes black, white and the greys. */
+    // The arithmetic is written again here on purpose, not shared with the code under test.
+    /** Every channel in steps of 17: 4,096 colours, with black, white and the greys. */
     private fun everyColour(): Sequence<Long> = sequence {
         for (r in 0..255 step 17) for (g in 0..255 step 17) for (b in 0..255 step 17) {
             yield(0xFF000000 or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong())
@@ -175,7 +164,7 @@ class BrandsTest {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
-    /** Hue in degrees. */
+    /** In degrees. */
     private fun hue(c: Long): Double {
         val (r, g, b) = channels(c)
         val hi = max(r, max(g, b))

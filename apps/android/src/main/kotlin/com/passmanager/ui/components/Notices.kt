@@ -20,12 +20,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Says something short to the owner, in [shown]. In the [scope] of whoever draws that and not of the
- * screen that asked: a restore that ends after Settings was left is said all the same (R-FLOW-33).
+ * Speaks in the [scope] of whoever draws [shown], not of the screen that asked: a restore that ends after
+ * Settings was left is still said (R-FLOW-33).
  */
 class Notices(val shown: SnackbarHostState, private val scope: CoroutineScope) {
 
-    /** Puts [text] in the place of the notice there is, or only takes that one away. */
+    /** Replaces the notice there is; null only takes it away. */
     fun say(text: String?) {
         scope.launch {
             shown.currentSnackbarData?.dismiss()
@@ -41,31 +41,17 @@ fun rememberNotices(): Notices {
 }
 
 /**
- * Where a screen says something short to the owner.
- *
- * Provided once, inside the unlocked phase, and deliberately not above it: a message about a
- * password that has just been copied must not survive the vault being locked, and the surest way
- * to arrange that is for the thing that shows it to leave the composition at the same moment the
- * vault does.
- *
- * Null outside that phase, for what is drawn in both: a [Sheet]. A screen with something to say
- * asks for [notices], which fails there: in a test that is better than a password's name on a
- * lock screen.
+ * Provided inside the unlocked phase only, so that a notice about a copied password goes when the vault
+ * locks. Null outside it, for a [Sheet], which is drawn in both.
  */
 val LocalNotices = compositionLocalOf<Notices?> { null }
 
 @Composable
 fun notices(): Notices = checkNotNull(LocalNotices.current) { "no notice host: this is drawn outside the unlocked phase" }
 
-/** The three inks of a notice: its ground, its words and its button. */
 class NoticeColours(val container: Color, val content: Color, val action: Color)
 
-/**
- * Material draws a notice in the inverse of the screen. On a light screen that is a dark strip,
- * which reads as a notice. On a dark screen it is a white box that flashes up over everything,
- * at night, every time a password is copied (R-ACCESS-05). In the dark theme a notice is the
- * highest step of the screen's own surface instead: lifted off the screen, not lit up over it.
- */
+/** Material's inverse of the screen would be a white box at night, so the dark theme has its own (R-ACCESS-05). */
 @Composable
 fun noticeColours(): NoticeColours {
     val c = MaterialTheme.colorScheme
@@ -76,15 +62,7 @@ fun noticeColours(): NoticeColours {
     }
 }
 
-/**
- * Where [LocalNotices] is drawn: once, at the bottom of the unlocked phase, above the
- * navigation bar.
- *
- * Most of what is said here is about a copy, and from Android 13 the system answers every copy
- * with a box of its own at the bottom left, drawn over the application. A notice in
- * the usual place sat under that box with its first words hidden (R-CLIPBOARD-03), so there it
- * stands above it instead.
- */
+/** From Android 13 the system shows every copy at the bottom left; a notice stands above that box (R-CLIPBOARD-03). */
 @Composable
 fun NoticeHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     val colours = noticeColours()
@@ -102,12 +80,8 @@ fun NoticeHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Whether the platform shows every copy itself, in a box of its own: Android 13 and later. */
+/** From Android 13 the platform shows every copy itself. */
 internal val SystemShowsCopies: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-/**
- * How far a notice stands off the navigation bar while the system's copy box is there. The box
- * reaches 102.5 dp up (measured on Android 17's own); a notice keeps a margin of its own on top
- * of this, which leaves the two about 10 dp apart.
- */
+/** In dp above the navigation bar: the system's box reaches 102.5, and a notice adds a margin of its own. */
 private const val SystemCopyBoxClearance = 100

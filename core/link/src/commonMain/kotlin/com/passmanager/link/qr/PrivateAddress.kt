@@ -1,17 +1,9 @@
 package com.passmanager.link.qr
 
 /**
- * Whether an address literal names a private, on-premises network.
+ * Whether an IP literal is on a private network: RFC 1918, link-local or IPv6 unique local. Loopback is refused too.
  *
- * The QR carries IP literals and never names, so nothing here resolves anything: a name
- * would mean DNS, and DNS is how a "LAN" address quietly becomes an attacker's server. What
- * is accepted is what a home or office network hands out — RFC 1918, link-local, ULA — and
- * what is refused is everything that is not a peer on the same wire: loopback, multicast,
- * the unspecified address, and every public range.
- *
- * Written here rather than taken from `java.net`, because `InetAddress` resolves names on
- * the way in, `isSiteLocalAddress` does not know IPv6 ULA, and the phone has to reach the
- * same verdict as the desktop from the same bytes.
+ * Not `java.net.InetAddress`: it resolves names, does not know unique local addresses, and does not exist on iOS.
  */
 public object PrivateAddress {
 
@@ -42,7 +34,7 @@ public object PrivateAddress {
         }
     }
 
-    /** Four decimal octets, no leading zeros, nothing else. */
+    /** Leading zeros are refused. */
     public fun parseV4(text: String): IntArray? {
         val parts = text.split('.')
         if (parts.size != 4) return null
@@ -58,7 +50,7 @@ public object PrivateAddress {
         return octets
     }
 
-    /** Eight 16-bit groups from the usual hex notation with at most one `::`; no zone, no brackets, no embedded IPv4. */
+    /** No zone, no brackets, no embedded IPv4. */
     public fun parseV6(text: String): IntArray? {
         if (text.isEmpty() || text.length > 39 || text.count { it == ':' } > 7 || text.contains('%') || text.contains('[')) return null
         val halves = text.split("::")

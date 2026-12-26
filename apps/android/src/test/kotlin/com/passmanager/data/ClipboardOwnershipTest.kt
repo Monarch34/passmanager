@@ -5,13 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * The decision behind taking a copied secret back, on the build machine.
- *
- * Everything around it needs a device: a clipboard, focus, an alarm. This is the part with a
- * trade-off in it, and the part where a wrong answer is either a password left lying on the
- * clipboard or something of the user's wiped, so it is the part that is pinned.
- */
 class ClipboardOwnershipTest {
 
     private val ours = digest("correct horse battery staple")

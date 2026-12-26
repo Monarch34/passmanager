@@ -1,11 +1,9 @@
 package com.passmanager.items
 
 /**
- * [address] as a page the phone's browser may be asked to open, or null when it is not one.
- *
- * An address can come from an imported file, and opening it hands a string to another
- * application. So only the web's own two schemes pass: `intent:`, `file:` and the rest would let
- * a file choose what is started. An address typed without a scheme is taken to be https.
+ * [address] as a page the browser may be asked to open, or null. An address can come from an imported file,
+ * so only http and https pass: `intent:` or `file:` would let the file choose what is started. One typed
+ * without a scheme is taken to be https.
  */
 internal fun webPage(address: String): String? {
     val typed = address.trim()

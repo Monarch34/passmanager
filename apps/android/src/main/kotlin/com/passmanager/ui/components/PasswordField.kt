@@ -30,19 +30,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.passmanager.domain.password.PasswordStrength
 
-/**
- * A password field, as a row of a form's card, with what it is worth written under it.
- *
- * The meter is here rather than on a separate screen because the only moment the number can
- * change a decision is while the password is being typed or chosen. Shown afterwards it is
- * trivia. It starts where the row's text starts, so it reads as the field's and not the card's.
- *
- * [onSuggest] fills an empty field with a strong password, which is then shown: one tap for
- * whoever takes it as it is, while [onGenerate] opens the generator for whoever does not. Each is
- * null where it is not offered.
- *
- * [shown] is for a password the owner did not type: it can be read from the start (R-FLOW-23).
- */
+/** [shown] is for a password the owner did not type, which can be read from the start (R-FLOW-23). */
 @Composable
 fun PasswordField(
     label: String,
@@ -92,10 +80,7 @@ fun PasswordField(
     }
 }
 
-/**
- * A secret of a form's card that is typed off paper: hidden like a password, with an eye to check
- * it by. [called] is what the eye's label calls it.
- */
+/** A secret that is typed off paper. [called] is its name in the eye's label. */
 @Composable
 fun HiddenField(
     glyph: String,
@@ -124,7 +109,6 @@ fun HiddenField(
     )
 }
 
-/** What may be put into an empty field with one tap, in line with its text. */
 @Composable
 fun FieldOffers(content: @Composable FlowRowScope.() -> Unit) {
     FlowRow(
@@ -134,11 +118,9 @@ fun FieldOffers(content: @Composable FlowRowScope.() -> Unit) {
     )
 }
 
-/** One of [FieldOffers]. */
 @Composable
 fun Offer(text: String, onClick: () -> Unit) = CategoryChip(text, selected = null, onClick)
 
-/** The eye of a hidden field. It says what it will do, not what it is showing. */
 @Composable
 fun RevealAction(revealed: Boolean, called: String, onToggle: () -> Unit) {
     IconAction(
@@ -156,9 +138,6 @@ internal fun StrengthMeter(strength: PasswordStrength, modifier: Modifier = Modi
         PasswordStrength.Band.Reasonable -> MaterialTheme.colorScheme.onSurfaceVariant
         PasswordStrength.Band.Strong -> MaterialTheme.colorScheme.primary
     }
-    // Four segments rather than one sliding bar. A continuous bar invites the reading that a
-    // password at 70 % is 70 % of the way to safe, which is not what the number means; four
-    // lit or unlit blocks say "this band, out of four" and nothing more.
     val lit = strength.band.ordinal + 1
 
     Column(

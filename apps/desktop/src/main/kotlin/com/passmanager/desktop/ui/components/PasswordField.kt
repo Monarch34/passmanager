@@ -55,13 +55,6 @@ import com.passmanager.domain.password.PasswordRecipe
 import com.passmanager.domain.password.PasswordStrength
 import kotlin.math.roundToInt
 
-/**
- * A password field, with what it is worth written under it and a generator beside it.
- *
- * The meter is here rather than on a separate screen because the only moment the number can
- * change a decision is while the password is being typed or chosen. Shown afterwards it is
- * trivia.
- */
 @Composable
 fun PasswordField(
     label: String,
@@ -103,7 +96,7 @@ fun PasswordField(
     }
 }
 
-/** The eye inside a secret field. [what] names the secret, so the control says which one it shows. */
+/** [what] names the secret, for the tooltip and a screen reader. */
 @Composable
 fun RevealToggle(revealed: Boolean, what: String, onToggle: () -> Unit) {
     IconAction(
@@ -113,13 +106,7 @@ fun RevealToggle(revealed: Boolean, what: String, onToggle: () -> Unit) {
     )
 }
 
-/**
- * How strong a password is, as four blocks and a sentence.
- *
- * Four segments rather than one sliding bar, as on the phone: a continuous bar invites the
- * reading that a password at 70 % is 70 % of the way to safe, which is not what the number
- * means; four lit or unlit blocks say "this band, out of four" and nothing more.
- */
+/** Four blocks, not a sliding bar, which would read as a share of the way to safe. */
 @Composable
 fun StrengthMeter(strength: PasswordStrength, modifier: Modifier = Modifier, detail: String? = null) {
     val colour = when (strength.band) {
@@ -156,13 +143,8 @@ fun StrengthMeter(strength: PasswordStrength, modifier: Modifier = Modifier, det
     }
 }
 
-/** Thinner than the phone's: read at a desk's distance, beside text a step smaller. */
 private const val StrengthBar = 4
 
-/**
- * The generator's recipe and the password drawn from it, held apart from where they are shown,
- * as on the phone.
- */
 @Stable
 class GeneratorState {
     var length by mutableFloatStateOf(PasswordRecipe.DefaultLength.toFloat())
@@ -171,7 +153,6 @@ class GeneratorState {
     var symbols by mutableStateOf(true)
     var unambiguous by mutableStateOf(false)
 
-    // Redrawn whenever the recipe changes, and on demand.
     private var nonce by mutableIntStateOf(0)
 
     val recipe: PasswordRecipe by derivedStateOf {
@@ -186,7 +167,7 @@ class GeneratorState {
 
     val drawn: String by derivedStateOf {
         nonce
-        // Shown to be read before it is used; it lives as long as the sheet does.
+        // Revealed because the sheet shows it before it is used; it lives as long as the sheet.
         PasswordGenerator.generate(recipe).reveal { it }
     }
 
@@ -195,11 +176,7 @@ class GeneratorState {
     }
 }
 
-/**
- * The generator, in a sheet inside the window. It shows the password it drew — so it is never a
- * dialog (R-WINDOW-01) — and it shows it rather than applying it silently, because a password
- * nobody has looked at is one nobody noticed was rejected by the site's own rules.
- */
+/** Shows the password before it is used, because a site's own rules may not take it. */
 @Composable
 fun GeneratorSheet(onCancel: () -> Unit, onUse: (String) -> Unit) {
     val state = remember { GeneratorState() }
@@ -231,8 +208,7 @@ fun GeneratorControls(state: GeneratorState, modifier: Modifier = Modifier) {
             LengthSlider(state)
         }
 
-        // Lower case is not offered as a switch, which is what keeps every reachable combination
-        // legal: a recipe with no classes at all is refused outright.
+        // Lower case has no switch, so a recipe always has at least one kind of character.
         Column {
             SwitchRow("Capitals", "A–Z", state.uppercase, inset = false, characters = true) { state.uppercase = it }
             SwitchRow("Digits", "0–9", state.digits, inset = false, characters = true) { state.digits = it }
@@ -260,14 +236,8 @@ private fun DrawnPassword(state: GeneratorState) {
 }
 
 /**
- * The drawn password in a well of its own, with its strength under it. One ink for every
- * character: the monospace face already sets each one apart.
- *
- * The well keeps one inset on every side. The button is wider than its glyph, so the padding on
- * the button's side is the inset less that margin: glyph, password and meter then stop at the
- * same distance from the edge. The password is padded above and below by what centres one of
- * its lines on the button, so its first line sits level with the glyph and the gap under its
- * last line is the same however many lines it takes.
+ * One inset on every side. The button is wider than its glyph, so its side is padded less; [PasswordLines] is padded so
+ * that its first line is level with the glyph.
  */
 @Composable
 internal fun DrawnPasswordWell(drawn: String, bits: Int, onRedraw: () -> Unit) {
@@ -292,12 +262,7 @@ internal fun DrawnPasswordWell(drawn: String, bits: Int, onRedraw: () -> Unit) {
     }
 }
 
-/**
- * The password in full lines. Left to the text layout it breaks where a word may end, after a
- * "!" or a "-", and can leave a first line half empty; here every character is as wide as the
- * next, so the cut is a count: each line holds as many characters as fit, the last whatever is
- * left.
- */
+/** Broken by character count: the text layout would break after a "!" or a "-" and leave a line half empty. */
 @Composable
 private fun PasswordLines(drawn: String, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
@@ -312,20 +277,14 @@ private fun PasswordLines(drawn: String, modifier: Modifier = Modifier) {
 
 private const val Sample = "MMMMMMMMMMMMMMMM"
 
-// Every line keeps its full height, the spare split evenly above and below the glyphs; left to
-// the default, the space over the first line is trimmed and it rides above the button.
+// No trimming: without the space above it, the first line would ride above the button.
 private val DrawnStyle = CodeStyle.copy(
     fontSize = 18.sp,
     lineHeight = 26.sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
-/**
- * The length, as a round handle on a thin rule: the filled part is the length chosen, the rest
- * is what the range still allows. Drawn here rather than left to Material's default, whose bar
- * is thick and whose handle is an upright line with a notch cut round it. The slots for the
- * handle and the rule are still marked experimental in Material 3; the opt-in stops here.
- */
+/** A round handle on a thin rule, not Material's default. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LengthSlider(state: GeneratorState) {
@@ -336,7 +295,7 @@ private fun LengthSlider(state: GeneratorState) {
         onValueChange = { state.length = it },
         valueRange = PasswordRecipe.MinLength.toFloat()..MaxLength,
         modifier = Modifier
-            // Its rule starts half a handle in; drawn that much wider, it lines up with the words.
+            // The rule starts half a handle in; drawn wider, it lines up with the text.
             .bleed(((Metrics.Size.SLIDER_THUMB - Metrics.Size.SLIDER_TRACK) / 2).dp)
             .pointerHoverIcon(PointerIcon.Hand)
             .semantics { contentDescription = "Length, ${state.length.roundToInt()} characters" },
@@ -356,10 +315,7 @@ private fun LengthSlider(state: GeneratorState) {
     )
 }
 
-/**
- * A setting that is on or off, the whole row its target. [inset] pads it for a card; in a sheet its
- * words sit on the sheet's own margin, and what marks it under the pointer reaches into that margin.
- */
+/** The whole row is the target. [inset] pads it for a card; in a sheet, only its highlight reaches into the margin. */
 @Composable
 fun SwitchRow(
     title: String,
@@ -367,7 +323,7 @@ fun SwitchRow(
     checked: Boolean,
     inset: Boolean = true,
     enabled: Boolean = true,
-    /** [subtitle] lists characters: drawn as a password is, so that I, l and 1 can be told apart. */
+    /** [subtitle] lists characters, so it is drawn in the monospace, where I, l and 1 differ. */
     characters: Boolean = false,
     onChange: (Boolean) -> Unit,
 ) {

@@ -15,18 +15,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * What a link session leaves behind when it ends: no [Secret] that either machine ever held.
- *
- * The machines keep their keys in private fields and do not show them, so the fields are read by
- * reflection, which is why this test is the JVM's and not common. They are read after every call
- * into either machine, not only at the end: a key that was replaced or dropped on the way, a
- * handshake's or a lost connection's, must be destroyed too, and by the end nothing points at it.
+ * No [Secret] either machine ever held survives the session. Private fields are read by reflection, hence the JVM, and
+ * after every call: a key replaced on the way must be destroyed too, and by the end nothing points at it.
  */
 class SessionSecretsTest {
 
     private val items = listOf(Item("id-github", "GitHub", "ayse", "https://github.com", "login"))
 
-    /** The pair of machines, and every secret either has held so far, by the field it was first seen in. */
+    /** Every secret either machine has held so far, by the field it was first seen in. */
     private class Watched(settings: LinkSettings = LinkSettings()) {
         val h = LinkHarness(settings)
         private val seen = IdentityHashMap<Secret, String>()
@@ -41,10 +37,9 @@ class SessionSecretsTest {
             collect(h.phone, "phone")
         }
 
-        /** By entry and not by `filterKeys`, whose map would merge two equal keys: each end's copy counts. */
+        /** Not `filterKeys`: its map would merge two equal keys. */
         fun alive(): List<String> = seen.entries.filter { !it.key.isDestroyed }.map { it.value }.sorted()
 
-        /** Both machines are over, and [alive] is empty although the session did hold secrets. */
         fun assertNothingSurvives() {
             look()
             assertIs<DesktopLink.Phase.Ended>(h.desktop.phase)
@@ -81,7 +76,6 @@ class SessionSecretsTest {
 
     private fun live(settings: LinkSettings = LinkSettings()): Watched = Watched(settings).also { it.h.pair(items) }
 
-    /** Paired up to the code: the phone shows it and nobody has typed it yet. */
     private fun atTheCode(): Pair<Watched, String> {
         val watched = Watched()
         watched.h.connect()
@@ -90,7 +84,7 @@ class SessionSecretsTest {
 
     @Test
     fun `R-LINK-12 a session holds its keys when it is live`() {
-        // The other tests mean something only if the keys are seen while they are in use.
+        // Proves that the other tests do see the keys.
         assertEquals(
             listOf(
                 "desktop.connections.keys.receive.key",
@@ -169,7 +163,7 @@ class SessionSecretsTest {
     @Test
     fun `R-LINK-12 no secret of the session survives when the connection is lost for good`() {
         val session = live()
-        // Lost once and resumed, then lost for good: two connections' keys, not one.
+        // Resumed once, so there are two connections' keys.
         session.h.cut()
         session.h.tick(1_000)
         session.h.connect()
@@ -201,7 +195,7 @@ class SessionSecretsTest {
     fun `R-LINK-12 an approved password is destroyed when it is too long to send`() {
         val (session, req) = asked()
         val password = Secret.of(ByteArray(PayloadCodec.MaxPasswordBytes + 1) { 'x'.code.toByte() })
-        // The application's link thread fails closed on this (LinkClient); the bytes must be gone by then.
+        // LinkClient fails closed on this; the bytes must be gone by then.
         assertFailsWith<IllegalArgumentException> { session.h.phone.approve(req, password, session.h.now) }
         assertTrue(password.isDestroyed)
     }
@@ -227,14 +221,13 @@ class SessionSecretsTest {
         val req = session.h.phoneSaid<PhoneLink.Output.ApprovalRequested>().single().req
         val notes = EntryFields.Value(EntryField.Notes, SecretText.of("x".repeat(PayloadCodec.MaxEntryPartBytes * 2)))
         val frames = session.h.phone.approveEntry(req, EntryFields(listOf(notes), 0, 0), session.h.now)
-        // The announcement and the first part arrive; the rest is lost with the connection.
+        // The announcement and the first part arrive; the rest is lost.
         session.h.phone(frames.take(2))
         assertTrue(session.alive().any { "arriving" in it }, "the test did not see the half entry: ${session.alive()}")
         session.h.cut()
         assertEquals(emptyList(), session.alive().filter { "arriving" in it })
     }
 
-    /** A live session whose desktop has asked for a password, and the number of that request. */
     private fun asked(): Pair<Watched, Int> {
         val session = live()
         session.h.desktop(session.h.desktop.requestPassword("id-github", session.h.now))

@@ -14,13 +14,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The desktop safe and a vault file replaced by an older copy of itself (ADR-0014). */
 class OlderCopyTest {
 
     private val store = Fixtures.MemoryVaultStore()
     private val freshness = Fixtures.MemoryFreshness()
 
-    /** A safe saved to twice, locked, and its file put back to the copy from before both saves. */
+    /** Saved to twice, locked, and its file put back to the copy from before both saves. */
     private fun rolledBack(): Pair<SafeModel, ByteArray> {
         val vault = Fixtures.holder(store, freshness = freshness)
         vault.unlocking.create(Fixtures.Passphrase)
@@ -148,7 +147,6 @@ class OlderCopyTest {
             runCatching { Files.getPosixFilePermissions(file.toPath()) }.getOrNull()?.let {
                 assertEquals(PosixFilePermissions.fromString("rw-------"), it)
             }
-            // Only the core's ids name a file.
             record.record("../vault.pmvault", 1)
             assertNull(record.highest("../vault.pmvault"))
             assertEquals(listOf(id), File(directory, "freshness").list()!!.toList())

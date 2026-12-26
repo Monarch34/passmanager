@@ -22,8 +22,8 @@ Emblems from the companies' own files
 
 Libraries
     AndroidX, Jetpack Compose, CameraX, Compose Multiplatform, Kotlin and kotlinx libraries, ZXing:
-    Apache License 2.0. Skia, in the desktop app: BSD 3-Clause. The desktop app carries an OpenJDK
-    runtime: GPL version 2 with the Classpath Exception.
+    Apache License 2.0. CameraX also has parts under BSD 3-Clause. Skia, in the desktop app: BSD
+    3-Clause. The desktop app carries an OpenJDK runtime: GPL version 2 with the Classpath Exception.
 
 Test vectors, in the source only
     NIST's AES-GCM vectors (CAVP, a work of the United States government), in

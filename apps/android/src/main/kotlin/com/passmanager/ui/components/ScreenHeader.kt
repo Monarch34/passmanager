@@ -52,22 +52,14 @@ import com.passmanager.design.Glyphs
 import com.passmanager.design.Metrics
 import com.passmanager.design.Motion
 
-/**
- * What the device keeps for itself at the sides when it is held sideways: a bar of navigation
- * buttons at one, the camera's cut-out at the other. Nothing while it is upright.
- */
+/** The navigation buttons and the camera's cut-out at the sides, when the device is held sideways. */
 val sideInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
 
-/** Keeps what is pressed or read clear of [sideInsets]; what is drawn before it still reaches the edge. */
 @Composable
 fun Modifier.sidesPadding(): Modifier = windowInsetsPadding(sideInsets)
 
-/**
- * Dims what scrolls under the navigation buttons, which the phone draws over the application: words
- * ran through them (R-ACCESS-09). Nothing on a phone moved by gestures, whose line at the bottom has
- * nothing to press and nothing to read.
- */
+/** Dims what scrolls under the navigation buttons (R-ACCESS-09). Does nothing with gesture navigation. */
 @Composable
 fun Modifier.dimUnderButtons(): Modifier {
     val buttons = WindowInsets.tappableElement
@@ -79,15 +71,7 @@ fun Modifier.dimUnderButtons(): Modifier {
     }
 }
 
-/**
- * The bar at the top of every screen below the vault: the way back, the screen's name and the
- * screen's own actions, at the end where a thumb on either hand can reach them.
- *
- * [onBack] is null on a screen that has nowhere to go back to. [divider] draws a hairline under
- * the bar, which [ScreenScaffold] turns on once the content has scrolled beneath it, so the bar
- * reads as a surface the content passes under rather than as part of the page. [overflow] is where a
- * title too long for the bar loses its letters.
- */
+/** [onBack] is null on a screen that has nowhere to go back to. */
 @Composable
 fun TopBar(
     title: String,
@@ -120,8 +104,7 @@ fun TopBar(
                     .weight(1f)
                     .padding(start = Metrics.Space.XXS.dp)
                     .alpha(titleAlpha)
-                    // While it is faded out the screen's own large title is the heading; a second,
-                    // invisible copy would be read out twice and found twice.
+                    // Faded out, the screen's own large title is the heading, and this copy would be read out twice.
                     .then(
                         if (titleAlpha < 0.5f) Modifier.clearAndSetSemantics { }
                         else Modifier.semantics { heading() }
@@ -137,20 +120,8 @@ fun TopBar(
 }
 
 /**
- * Every screen below the vault, laid out the same way.
- *
- * A [TopBar], then content that scrolls under it in one column. The column is the full width
- * on a phone and stops at [maxWidth] beyond that, centred, so a form on a tablet is a form and
- * not a row of stretched fields. The system bars are kept clear with their own insets rather
- * than a fixed gap, which is right on a phone with a notch, with gesture navigation, and with
- * the keyboard up.
- *
- * [heroTitle] says the screen draws its own large title at the top of the content (an entry's
- * name); the bar then shows the title only once that has scrolled away, the way the content's
- * own heading hands over to the bar.
- *
- * [bottom] is pinned under the content, above the navigation bar and the keyboard: the place
- * for a form's one action, which must not scroll out of reach.
+ * [heroTitle]: the content draws a large title of its own, and the bar shows [title] once that has scrolled
+ * away. [bottom] is pinned above the navigation bar and the keyboard.
  */
 @Composable
 fun ScreenScaffold(
@@ -231,11 +202,10 @@ fun ScreenScaffold(
     }
 }
 
-/** Enough that the buttons are read over any page, and it can still be seen to go on under them. */
 private const val ButtonsVeil = 0.9f
 
-/** A Material top app bar's height. */
+/** In dp, a Material top app bar's. */
 internal const val BarHeight = 64
 
-/** How far an entry's own title scrolls before the bar takes it over, in pixels. */
+/** In pixels. */
 private const val HeroHandOverPx = 140

@@ -14,20 +14,15 @@ import com.passmanager.ui.components.BrandMark
 import com.passmanager.vault.VaultSession
 import kotlinx.coroutines.Job
 
-/** What the owner chose to fill. [password] is the vault's own field, which a lock erases. */
+/** [password] is the vault's own field, which a lock erases. */
 class Filling(val username: String, val password: SecretText)
 
-/**
- * The logins a page can be given: those of exactly its site, and by search any other, which waits
- * for the owner's yes (R-AUTOFILL-04); or a new one ([account]). [onFill] hears of the one that was
- * chosen, or of the new one once it is saved.
- */
+/** Another site's login waits for the owner's yes (R-AUTOFILL-04). [onFill] hears of a new one once it is saved. */
 class FillModel(
     private val access: VaultAccess,
     val form: LoginForm,
-    /** What the site at an address is called. It reads a file, so it is asked on the worker, as [marksOf] is. */
+    /** Reads a file, so it is asked on the worker, as [marksOf] is. */
     siteName: (String) -> String?,
-    /** The logos these entries wear. */
     private val marksOf: (List<VaultItem>) -> Map<ItemId, BrandMark>,
     private val onFill: (Filling) -> Unit,
 ) {
@@ -40,13 +35,13 @@ class FillModel(
 
     private var typed by mutableStateOf("")
 
-    /** The logins [answered] finds, of any site. */
+    /** Of any site. */
     var found by mutableStateOf<List<VaultItem>>(emptyList())
         private set
 
     /**
-     * The search the list shows the end of: [query], or what was typed before it until the search for
-     * [query] has ended too. Blank while the page's own logins are shown.
+     * The search the list shows the result of: behind [query] until the search for that has ended. Blank while the
+     * page's own logins are shown.
      */
     var answered by mutableStateOf("")
         private set
@@ -57,7 +52,7 @@ class FillModel(
 
     private var marks by mutableStateOf<Map<ItemId, BrandMark>>(emptyMap())
 
-    /** A login made for this page. While there is a draft, it is shown in place of the others. */
+    /** While it has a draft, that is shown in place of the logins. */
     val account = NewAccountModel(access, form, siteName, onSaved = onFill)
 
     private var searching: Job? = null
@@ -83,13 +78,12 @@ class FillModel(
             search()
         }
 
-    /** The logo [login] wears; null while it is being looked for, and for a site without one. */
+    /** Null while it is being looked for, and for a site without one. */
     fun markOf(login: VaultItem): BrandMark? = marks[login.id]
 
     /**
-     * Reads the open vault for what is shown first: the page's logins, or a new account where the
-     * page asks for one and has none. A site that refuses a sign-up shows the form again, and a
-     * second account made for it would leave the owner not knowing which password the site has.
+     * Starts a new account where the page asks for one and the site has no login here. With one there is none: a
+     * site that refuses a sign-up shows the form again, and a second account would leave two passwords for it.
      * [then] runs once that is in place, and not at all if the vault was locked meanwhile.
      */
     fun load(then: () -> Unit = {}) {
@@ -129,16 +123,13 @@ class FillModel(
         }
     }
 
-    /** Fills [item], or asks first when it is another site's. */
     fun choose(item: VaultItem) {
-        // The last tap counts: two on one login fill once, none fills behind another's question, and
-        // no new login comes up in front of it.
+        // The last tap counts: what an earlier one started neither fills nor comes up in front.
         filling?.cancel()
         account.cancel()
         if (isSameSite(item.address, form.host)) fill(item) else asking = item
     }
 
-    /** A new login in place of a saved one. The last tap counts here too: one tapped just before is not filled. */
     fun startNew() {
         filling?.cancel()
         account.start()
@@ -154,10 +145,7 @@ class FillModel(
         asking = null
     }
 
-    /**
-     * Reads the vault again first: the application can be open beside the browser, and may have
-     * changed or deleted the login since it was listed here.
-     */
+    /** Reads the vault again: the application may have changed or deleted the login since it was listed here. */
     private fun fill(item: VaultItem) {
         val open = session ?: return
         failure.clear()
@@ -187,8 +175,7 @@ class FillModel(
     fun dismissFailure() = failure.clear()
 }
 
-/** The address a login is kept under, without the space around it; empty when it has none. */
+/** Trimmed; empty when it has none. */
 internal val VaultItem.address: String get() = (payload as? ItemPayload.Login)?.address.orEmpty().trim()
 
-/** The logins among these, in the order the vault lists them. */
 internal fun List<VaultItem>.logins(): List<VaultItem> = filter { it.payload is ItemPayload.Login }.byTitle()

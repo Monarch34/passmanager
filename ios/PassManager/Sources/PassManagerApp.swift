@@ -16,8 +16,7 @@ struct PassManagerApp: App {
 struct RootView: View {
     @EnvironmentObject private var session: AppSession
     @Environment(\.scenePhase) private var scenePhase
-    /// Whether the screen is being recorded, AirPlayed or mirrored. Read when the view appears
-    /// and kept current by the system's notification, both on the main actor.
+    /// Whether the screen is being recorded, AirPlayed or mirrored.
     @State private var isCaptured = false
 
     var body: some View {
@@ -28,25 +27,18 @@ struct RootView: View {
             case .unlocked: VaultListView()
             }
         }
-        // The system's own redaction, for the places it draws this app without asking it:
-        // the always-on display and the lock screen's previews.
+        // The system's own redaction, for the always-on display and the lock screen.
         .privacySensitive()
-        // A screenshot cannot be refused on iOS the way FLAG_SECURE refuses one on Android,
-        // but a recording can be answered: the system says when one starts, and the vault
-        // stays behind the shield until it says the recording has stopped.
+        // iOS cannot refuse a screenshot, but it says when a recording starts and stops.
         .onAppear { captureChanged() }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captureChanged()
         }
         .onChange(of: scenePhase) { phase in
-            // Covered first. `.inactive` is the state the app switcher puts an app in *before*
-            // it takes the picture it will show there, and the lock below only happens on
-            // `.background`, after it — so without the shield the switcher keeps a readable
-            // image of whatever entry was open for as long as the app stays in its list.
+            // At `.inactive`, before the lock below: the app switcher takes its picture before
+            // `.background`, and would keep a readable image of the open entry.
             PrivacyShield.shared.update(covered: phase != .active || isCaptured, recording: isCaptured)
-            // Leaving the app locks it. The vault key lives in memory only while the app
-            // is in front, so backgrounding it destroys the key rather than merely hiding
-            // the screen.
+            // Destroys the vault key; it is in memory only while the app is in front.
             if phase == .background { session.lock() }
         }
     }
@@ -59,12 +51,8 @@ struct RootView: View {
     }
 }
 
-/// A window of its own, above everything this application can put on screen.
-///
-/// A window rather than an overlay on the root view, because an overlay covers the root view
-/// and nothing else: a sheet, and the full-screen attachment viewer — the screen most likely
-/// to be showing a scan of a passport — are presented *above* the root, and would sit on top
-/// of any cover drawn there. A window one level above alerts is above all of them.
+/// A window above alerts, not an overlay on the root view: sheets and the attachment viewer are
+/// presented above the root and would sit on top of an overlay.
 @MainActor
 final class PrivacyShield {
     static let shared = PrivacyShield()
@@ -92,10 +80,7 @@ final class PrivacyShield {
     }
 }
 
-/// What is shown instead of the vault when the vault should not be seen.
 struct PrivacyCover: View {
-    /// True when the screen is being recorded or mirrored. Then the person may be looking
-    /// straight at this, and is owed a sentence saying why the vault has gone.
     let recording: Bool
 
     var body: some View {
@@ -117,15 +102,13 @@ struct PrivacyCover: View {
     }
 }
 
-/// First run: there is no vault, so one is created.
 struct CreateVaultView: View {
     @EnvironmentObject private var session: AppSession
     @State private var passphrase = ""
     @State private var confirmation = ""
 
     private var canCreate: Bool {
-        // The core's rule (ADR-0012): counted in code points, the same way on every platform,
-        // which `String.count` is not.
+        // Counted in code points like on every platform, which `String.count` is not (ADR-0012).
         PassphrasePolicy.shared.accepts(text: passphrase) && passphrase == confirmation
     }
 
@@ -144,8 +127,6 @@ struct CreateVaultView: View {
                 PanelField(label: "Passphrase", text: $passphrase, secure: true)
                 PanelField(label: "Repeat it", text: $confirmation, secure: true)
 
-                // Said plainly, once, before anything exists to lose. There is genuinely no
-                // recovery: the key is derived from this and stored nowhere.
                 Text("If you forget this passphrase, the vault cannot be opened by anyone, including us. There is no reset.")
                     .font(.footnote)
                     .foregroundStyle(Palette.onSurfaceVariant)
@@ -180,7 +161,6 @@ struct LockView: View {
     @EnvironmentObject private var session: AppSession
     @State private var passphrase = ""
     @State private var confirmingReset = false
-    /// Prompted once when the screen first appears, and not again on every redraw.
     @State private var promptedOnce = false
 
     var body: some View {
@@ -228,9 +208,7 @@ struct LockView: View {
         }
         .background(Palette.background.ignoresSafeArea())
         .onAppear {
-            // Offered immediately, because the whole point is not having to type a long
-            // passphrase. Once only: re-prompting after a cancel would trap someone who
-            // wants to type it instead.
+            // Once only: asking again after a cancel would trap someone who wants to type.
             guard !promptedOnce, session.biometricsEnabled else { return }
             promptedOnce = true
             session.unlockWithBiometrics()

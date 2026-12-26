@@ -1,11 +1,6 @@
 import PassManagerKit
 import SwiftUI
 
-/// A password field, with what it is worth written under it.
-///
-/// The meter is here rather than on a screen of its own because the only moment the number
-/// can change a decision is while the password is being typed or chosen. Shown afterwards it
-/// is trivia.
 struct PasswordField: View {
     let label: String
     @Binding var text: String
@@ -64,11 +59,6 @@ private struct StrengthMeter: View {
     }
 }
 
-/// The generator, with the password visible before it is accepted.
-///
-/// Shown rather than applied silently, because a password nobody has looked at is one nobody
-/// noticed was rejected by the site's own rules — and because the length and the alphabet are
-/// the two things people actually want to change.
 private struct GeneratorSheet: View {
     let onUse: (String) -> Void
 
@@ -115,9 +105,7 @@ private struct GeneratorSheet: View {
                         step: 1
                     )
 
-                    // Lower case is not offered as a switch, which is what keeps every
-                    // reachable combination legal: a recipe with no classes at all is refused
-                    // outright, and this way nobody can ask for one.
+                    // No switch for lower case: a recipe with no classes at all is refused.
                     Toggle("Capitals", isOn: $uppercase)
                     Toggle("Digits", isOn: $digits)
                     Toggle("Symbols", isOn: $symbols)
@@ -140,8 +128,6 @@ private struct GeneratorSheet: View {
                 }
             }
             .onAppear(perform: redraw)
-            // Every knob changes the recipe, and a preview of a recipe nobody asked for is
-            // worse than no preview: it is a password the user believes they are about to get.
             .onChange(of: length) { _ in redraw() }
             .onChange(of: uppercase) { _ in redraw() }
             .onChange(of: digits) { _ in redraw() }

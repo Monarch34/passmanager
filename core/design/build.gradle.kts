@@ -3,15 +3,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
 }
 
-// The visual language, as data. Colours, the type scale, radii, spacing, motion durations and
-// the per-category tint and glyph: every value that three applications must agree on so that
-// one vault looks like one product on a phone, on a desktop and on an iPhone.
-//
-// Deliberately dependency-free, and deliberately not a Compose module. It holds numbers, not
-// components: `Long` ARGB, `Int` sizes in density-independent pixels, `String` path data. Each
-// UI layer wraps them in its own types — `Color(...)`, `dp`, `ImageVector` — and keeps its own
-// components. A design system that shipped composables would force the desktop to take
-// Android's Material version, and iOS could not read it at all.
+// Design tokens as plain numbers and strings, without Compose: iOS reads them too, and each app wraps them in its own types.
 kotlin {
     explicitApi()
     compilerOptions {

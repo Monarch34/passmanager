@@ -4,49 +4,28 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/**
- * What an entry offers to be recognised by: the web address it is for, and the name its owner
- * gave it (a bank entry's bank, anything else's title).
- *
- * Kept to two plain strings so the phone, the desktop's own vault, the list the phone sends the
- * desktop and iOS can each say what their entry is without this module knowing any of them.
- */
+/** What an entry is recognised by: its web address, and its name (a bank entry's bank, anything else's title). */
 public class BrandQuery(public val address: String, public val name: String)
 
-/**
- * The side of the square a logo's path is drawn on. The glyphs' 24 units, each cut in 50 so that a
- * path is whole numbers: a third smaller in the bundle, and off by less than a twentieth of a pixel.
- */
+/** The side of the square logo paths are drawn on. Large, so that paths can be whole numbers. */
 public const val BrandCanvas: Int = 1200
 
-/** One brand as the bundle holds it. */
 public class Brand internal constructor(
     public val slug: String,
     public val title: String,
-    /** The brand's own colour, ARGB. A tile draws [brandMark] of it, not this. */
+    /** ARGB. A tile draws [brandMark] of it, not this. */
     public val colour: Long,
-    /** Its logo: one SVG path on a square of [BrandCanvas] units; null when the bundle has only its colour. */
+    /** One SVG path on a [BrandCanvas] square; null when the bundle has no logo for it. */
     public val path: String?,
 )
 
 /**
- * The brand each of [queries] would show, in their order, from [bundle]: the text file the
- * applications ship, one brand a line (slug, comma-separated names, `RRGGBB`, licence,
- * comma-separated domains, path or `-`; tab-separated; `#` starts a comment). A brand is called
- * by the first of its names and found by any. `tools/brands` writes it.
+ * The brand each of [queries] shows, in their order. [bundle] is written by `tools/brands`, one tab-separated brand a
+ * line: slug, names, `RRGGBB`, licence, domains, path or `-`. The first name is the title.
  *
- * Only the brands asked for are kept. The rest of the file is read past, not held: the owner's
- * vault matches a few dozen of six hundred, and a logo nobody sees is memory for nothing.
- *
- * An address is matched by its host and then by each parent of it, label by label from the
- * left, so `mail.google.com` is Gmail before it is Google. Only whole labels from the right
- * ever match: `paypal.com.evil.tr` and `evilpaypal.com` are not PayPal, and neither is the
- * user part of `paypal.com@evil.tr`. A domain the bundle writes with a `=` before it has its
- * customers' pages under it (`somebody.wordpress.com`), and matches only itself and its
- * `www.`. A host in anything but ASCII letters, digits, dots and hyphens matches nothing,
- * which is where a look-alike letter ends up. The name is consulted only when there is no
- * address at all: an address that names no brand is a stronger statement than a title that
- * does, and a title alone must never dress up an address.
+ * A host matches itself, then each parent, by whole labels only, so `paypal.com.evil.tr` is not PayPal. A domain written
+ * `=x.com` has customers' pages under it and matches only itself and its `www.`. The name counts only when there is no
+ * address: a title must never dress up an address that matches nothing.
  */
 public fun brandsFor(bundle: String, queries: List<BrandQuery>): List<Brand?> {
     val keys = queries.map(::keysOf)
@@ -66,27 +45,23 @@ public fun brandsFor(bundle: String, queries: List<BrandQuery>): List<Brand?> {
     return keys.map { candidates -> candidates.firstNotNullOfOrNull { found[it] } }
 }
 
-/** What the site at [address] is called: its brand in [bundle], or its own host; null when it names no site. */
+/** The brand's title or else the host; null when [address] names no site. */
 public fun siteName(bundle: String, address: String): String? = hostOf(address)?.let { host ->
     brandsFor(bundle, listOf(BrandQuery(address, name = ""))).single()?.title ?: host.removePrefix("www.")
 }
 
-/** The keys a query could be found under, most specific first. */
+/** Most specific first. */
 private fun keysOf(query: BrandQuery): List<String> {
     if (query.address.isBlank()) {
         return if (query.name.isBlank()) emptyList() else listOf(nameKey(query.name))
     }
     val host = hostOf(query.address) ?: return emptyList()
     val labels = host.split('.')
-    // Down to two labels and never one: a bare top-level domain is shared by everybody.
+    // Never down to one label: a bare top-level domain is everybody's.
     return listOf(hostKey("=" + host.removePrefix("www."))) + (0..labels.size - 2).map { hostKey(labels.subList(it, labels.size).joinToString(".")) }
 }
 
-/**
- * The host of an address, lower-cased, or null when the address has none this matcher trusts.
- * Common Kotlin has no URL parser, and this needs only the authority: scheme, path, query,
- * fragment, user part and port are cut off around it.
- */
+/** Null for a host with anything but ASCII letters, digits, dots and hyphens, which also refuses look-alike letters. */
 private fun hostOf(address: String): String? {
     var rest = address.trim().lowercase()
     val scheme = rest.indexOf("://")
@@ -101,24 +76,15 @@ private fun hostOf(address: String): String? {
     return host.takeIf { labels.size >= 2 && labels.none(String::isEmpty) }
 }
 
-/** Domains and names share one map, and a name could otherwise be spelled like a domain. */
+/** Prefixed, because domains and names share one map. */
 private fun hostKey(host: String) = "h:$host"
 
-/**
- * A name as it is compared: trimmed, and in lower case with the dotted and dotless i folded
- * onto i, because `"İ".lowercase()` is i and a combining dot.
- */
+/** Folds both Turkish i's onto i: `"İ".lowercase()` is i and a combining dot. */
 private fun nameKey(name: String) = "n:" + name.trim().lowercase().replace("̇", "").replace('ı', 'i')
 
 /**
- * The colour a logo is drawn in on its tile: the brand's own when it clears 3:1 on the tile's
- * blend of itself, like a category's glyph does (`DesignTest`).
- *
- * When it does not, the answer depends on whether the brand has a hue at all. Black, white and
- * grey are not a colour a brand is recognised by — X, Apple and GitHub publish their marks in
- * either — so those take the theme's ink. A coloured brand keeps its hue and saturation and
- * only moves its lightness away from the surface until it clears 3:1, the way the category
- * tints are lifted for the dark theme: Spotify's green stays green on a white list.
+ * The colour a logo is drawn in on its tile: the brand's own if it clears 3:1 there. Otherwise a colour with a hue is
+ * lightened or darkened until it does, and one without takes the theme's ink.
  */
 public fun brandMark(colour: Long, dark: Boolean): Long {
     val surface = if (dark) Palette.DARK_SURFACE else Palette.LIGHT_SURFACE
@@ -129,8 +95,7 @@ public fun brandMark(colour: Long, dark: Boolean): Long {
     val step = if (dark) LightnessStep else -LightnessStep
     var l = lightness
     var mark = colour
-    // Bounded by black and white, which clear 3:1 on today's surfaces; a palette that made
-    // them fail would get the ink rather than a loop that never ends.
+    // The bounds keep a palette on which even black or white fails from looping forever.
     while (!legible(mark, surface) && l > 0.0 && l < 1.0) {
         l = (l + step).coerceIn(0.0, 1.0)
         mark = fromHls(hue, l, saturation)
@@ -198,13 +163,11 @@ private const val BundleFields = 6
 private const val NoPath = "-"
 private const val OPAQUE = 0xFF000000
 
-/** The bar a category's glyph is held to on its tile, and so a logo's. */
 private const val MinMarkContrast = 3.0
 
-/** Below this saturation, or this near black or white, a brand colour is taken to have no hue. */
+/** Outside these a colour counts as having no hue. */
 private const val MinSaturation = 0.2
 private const val MinLightness = 0.12
 private const val MaxLightness = 0.92
 
-/** One percent of lightness a step: fine enough that the result is the nearest legible shade. */
 private const val LightnessStep = 0.01

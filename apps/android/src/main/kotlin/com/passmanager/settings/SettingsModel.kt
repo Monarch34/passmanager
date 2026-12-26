@@ -4,9 +4,13 @@ import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.passmanager.crypto.Secret
 import com.passmanager.data.AutofillSetting
 import com.passmanager.data.BiometricVaultKey
+import com.passmanager.data.LockSetting
 import com.passmanager.session.Refusal
 import com.passmanager.session.VaultAccess
 import com.passmanager.crypto.kdf.Argon2Parameters
@@ -18,19 +22,11 @@ import java.io.File
 import javax.crypto.Cipher
 import kotlinx.coroutines.Job
 
-/** Whether this phone can offer biometric unlock, as the settings screen tells it. */
 enum class BiometricSupport { Ready, NotEnrolled, Missing }
 
-/**
- * The two switches that decide whether PassManager fills in Chrome, neither of them ours. [on] is
- * Android's: PassManager is its autofill service. [inChrome] is Chrome's, null when it is not known.
- */
+/** [on]: PassManager is Android's autofill service. [inChrome]: Chrome uses it, null when that is not known. */
 data class AutofillState(val on: Boolean, val hasChrome: Boolean, val inChrome: Boolean?)
 
-/**
- * Settings (ADR-0005 M5): the second way in, the passphrase, and the copy that leaves the
- * phone. Export and import are [TransferModel]'s; this forwards to it.
- */
 class SettingsModel(
     private val access: VaultAccess,
     resolver: ContentResolver,
@@ -38,7 +34,7 @@ class SettingsModel(
     transferFolder: File,
     private val biometrics: BiometricVaultKey,
     private val autofill: AutofillSetting,
-    /** An import changed the vault's entries. */
+    private val lock: LockSetting,
     onImported: () -> Unit,
     /** The application is being left for one of the two pages that decide about autofill. */
     private val onAutofillPage: () -> Unit,
@@ -68,7 +64,6 @@ class SettingsModel(
         failure.clear()
     }
 
-    /** Set while a key is being derived, here or by another feature, or a backup is on its way in or out. */
     val busy: Boolean get() = access.deriving || fetchingBackup || savingBackup || restoringBackup
 
     val fetchingBackup: Boolean get() = transfer.fetching
@@ -77,17 +72,25 @@ class SettingsModel(
 
     val restoringBackup: Boolean get() = transfer.restoring
 
-    /**
-     * A cipher to authenticate before storing the vault key, or null if there is no open
-     * vault to store. The caller shows the prompt and returns the authenticated cipher to
-     * [completeEnableBiometrics].
-     */
+    /** In minutes; 0 for never. */
+    val lockChoices: List<Int> get() = LockSetting.Choices
+
+    // Read when the settings are opened, not when the application starts.
+    private val lockAfter by lazy { mutableIntStateOf(lock.minutes) }
+
+    val lockAfterMinutes: Int get() = lockAfter.intValue
+
+    fun lockAfter(minutes: Int) {
+        lock.minutes = minutes
+        lockAfter.intValue = minutes
+    }
+
+    /** Null when there is none to give. The caller authenticates it, then calls [completeEnableBiometrics]. */
     fun cipherToEnableBiometrics(): Cipher? =
         if (sessions.session == null) null else runCatching { biometrics.cipherForStoring() }.getOrNull()
 
     fun completeEnableBiometrics(cipher: Cipher) {
-        // The exception's message is not passed on (R-FLOW-11): one raised while storing a key
-        // can name a path, and is written for a log.
+        // The exception's own message is not shown: it can name a path (R-FLOW-11).
         try {
             val open = sessions.session ?: error("the vault is locked")
             open.useVaultKey { key -> biometrics.store(cipher, key.toByteArray()) }
@@ -121,14 +124,13 @@ class SettingsModel(
         return access.read(failed = null, work = autofill::chromeUsesIt) { show(state.copy(inChrome = it)) }
     }
 
-    /** Has [start] open Android's page. The vault locks behind it, as whenever the application is left. */
+    /** The vault locks behind the page, as whenever the application is left. */
     fun openAutofillPage(start: (Intent) -> Unit) = open(
         autofill.androidSettings(),
         start,
         refused = "Android's page didn't open. Look for the autofill service in your phone's settings.",
     )
 
-    /** [openAutofillPage] for Chrome's. */
     fun openChromePage(start: (Intent) -> Unit) = open(
         autofill.chromeSettings(),
         start,
@@ -151,10 +153,6 @@ class SettingsModel(
 
     fun pickerClosed() = access.pickerClosed()
 
-    /**
-     * Replaces the passphrase. [onChanged] runs once it is replaced, so the screen can say so
-     * rather than leaving the user to guess whether several seconds of waiting meant anything.
-     */
     fun changePassphrase(current: String, next: String, onChanged: () -> Unit) {
         val open = sessions.session ?: return
         access.derive(
@@ -167,12 +165,26 @@ class SettingsModel(
         ) { onChanged() }
     }
 
-    // ── Leaving the device, and coming back ─────────────────────────────────
+    /** Attachments that no entry can show (R-ATTACH-12). */
+    var unreadableAttachments by mutableIntStateOf(0)
+        private set
 
-    /** An export, waiting for the user to choose where it goes. */
+    fun countUnreadableAttachments() {
+        val open = sessions.session ?: return
+        access.read(failed = null, work = open::unreadableAttachments, inTurn = true) { unreadableAttachments = it }
+    }
+
+    fun removeUnreadableAttachments(onRemoved: () -> Unit) {
+        val open = sessions.session ?: return
+        val failed = "The unreadable attachments couldn't be removed. Try again."
+        access.change(failed, work = open::removeUnreadableAttachments) {
+            unreadableAttachments = it
+            if (it == 0) onRemoved() else failure.say(failed)
+        }
+    }
+
     val pendingExport: PendingExport? get() = transfer.pendingExport
 
-    /** What an import that has been read would do, waiting to be agreed to or refused. */
     val importPreview: ImportPreview? get() = transfer.importPreview
 
     fun export(passphrase: String) = transfer.export(passphrase)
@@ -183,7 +195,6 @@ class SettingsModel(
 
     fun pickImport(uri: Uri) = transfer.pickImport(uri)
 
-    /** A backup was picked and can be opened with its passphrase, which is asked for now. */
     val asksImportPassphrase: Boolean get() = transfer.asksPassphrase
 
     val importPassphraseProblem: String? get() = transfer.passphraseProblem
@@ -196,7 +207,7 @@ class SettingsModel(
 
     fun sayIfRestoreWasCutOff() = transfer.sayIfCutOff()
 
-    /** The cost an import file asks for, above this app's exports, while the owner decides. */
+    /** What a picked file asks for above this app's own exports, while the owner decides. */
     val importCost: Argon2Parameters? get() = transfer.askedCost
 
     fun agreeToImportCost() = transfer.agreeToCost()

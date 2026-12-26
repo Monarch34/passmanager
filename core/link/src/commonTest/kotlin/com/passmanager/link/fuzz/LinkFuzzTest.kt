@@ -157,7 +157,6 @@ internal class LinkFuzzTest {
             }
             when (parsed) {
                 is LinkQr.Parsed.Valid -> {
-                    // Valid QR must also produce its static key without throwing.
                     try {
                         parsed.qr.staticKey()
                     } catch (t: Throwable) {
@@ -316,12 +315,12 @@ internal class LinkFuzzTest {
         }
     }
 
-    // The fuzz above stops at the AEAD; these two get past it by being a real peer.
+    // The tests above stop at the AEAD; these two get past it by being a real peer.
 
     @Test
     fun `R-LINK-05 PhoneLink answers anything a paired desktop sends with a typed result`() {
         val handshake = json.decodeFromString<FuzzHandshakeFixture>(vector("handshake.json"))
-        // The fixture asks for "id-1"; the phone lists only ListedId, so that ask must be refused.
+        // The fixture asks for "id-1", which this phone never lists.
         val seeds = messageSeeds() + PayloadCodec.encode(LinkMsg.GetPassword(req = 7, id = RogueDesktop.ListedId)) +
             PayloadCodec.encode(LinkMsg.GetEntry(req = 8, id = RogueDesktop.ListedId))
         val seed = TestData.FuzzSeed xor 0x09L
@@ -441,9 +440,8 @@ private fun singleFrame(bytes: ByteArray): ByteArray =
     assertIs<FrameReader.Outcome.Frames>(FrameReader().feed(bytes)).frames.single()
 
 /**
- * A desktop that holds the QR's private key: it runs the real handshake and pairing against a
- * real [PhoneLink], then sends whatever plaintext the test hands it, correctly encrypted.
- * Every frame the phone sends back is opened, so a password leaving unasked fails the test.
+ * Holds the QR's private key and pairs with a real [PhoneLink], then sends any plaintext. A password the phone sends back
+ * fails the test: nobody approved one.
  */
 private class RogueDesktop(qrText: String, staticPrivate: ByteArray) {
     private val now = 1_800_000_000_000L
@@ -465,7 +463,7 @@ private class RogueDesktop(qrText: String, staticPrivate: ByteArray) {
         observe(phone.receive(Framing.encode(second), now))
     }
 
-    /** Walks the phone through [stages] of: hello ack, code, SAS confirmed, session ready. */
+    /** How far to go: 1 hello ack, 2 code, 3 SAS confirmed, 4 session ready. */
     fun pair(stages: Int) {
         if (stages < 1) return
         val code = message(LinkMsg.HelloAck(verify = true))
@@ -509,10 +507,7 @@ private class RogueDesktop(qrText: String, staticPrivate: ByteArray) {
     }
 }
 
-/**
- * A kind-1 payload is a kind byte and JSON; half the time the JSON is damaged as JSON. Cut one
- * byte past the decoder's limit: a longer payload does not fit in a frame a peer can send.
- */
+/** Half the time damages the JSON as JSON. Never longer than one byte past the decoder's limit. */
 private fun Mutator.mutateMessage(base: ByteArray): ByteArray {
     val damaged = if (base.isNotEmpty() && base[0].toInt() == 1 && random.nextBoolean()) {
         byteArrayOf(base[0]) + mutateJson(base.copyOfRange(1, base.size))

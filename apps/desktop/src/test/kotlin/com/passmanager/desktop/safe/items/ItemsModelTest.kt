@@ -16,7 +16,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** What the local safe does with its entries and the files kept with them. */
 class ItemsModelTest {
 
     private val worker = HeldWorker()
@@ -130,7 +129,7 @@ class ItemsModelTest {
     @Test
     fun `R-ATTACH-01 a file over the limit is refused by the desktop safe before it is opened`() {
         saved()
-        // It is not there, so anything that opened it would say it can't be read.
+        // The file does not exist, so opening it would give another message.
         val large = object : File("/nowhere/film.mp4") {
             override fun length() = 6L * 1024 * 1024
         }

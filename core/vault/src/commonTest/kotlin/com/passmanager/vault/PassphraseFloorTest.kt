@@ -12,10 +12,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * R-VAULT-13: a passphrase is held to the floor where it is chosen — creating a vault,
- * changing its passphrase, writing an export — and never where it is entered (ADR-0012 §3).
- */
+/** The floor holds where a passphrase is chosen, never where it is entered (ADR-0012 §3). */
 class PassphraseFloorTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -25,7 +22,7 @@ class PassphraseFloorTest {
     private fun create(store: InMemoryVaultStore, passphrase: String): VaultSession =
         Secret.ofUtf8(passphrase).use { Vault.create(store, InMemoryBlobs(), it, cheap) }
 
-    /** A vault written the way any earlier version wrote one, under a passphrase it allowed. */
+    /** As an earlier version wrote one, under a passphrase it allowed. */
     private fun writtenBeforeTheFloor(passphrase: String): InMemoryVaultStore {
         val store = InMemoryVaultStore()
         store.bytes = Secret.ofUtf8(passphrase).use { PmVault.create(VaultContents(), it, cheap) }

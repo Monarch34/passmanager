@@ -6,9 +6,6 @@ import com.passmanager.domain.item.ItemId
 import com.passmanager.domain.item.VaultItem
 import com.passmanager.vault.Attachment
 
-// What the tests read and do, said once, through the feature that owns it. The application
-// reaches these through the holder [Root] gives each screen; a test drives the whole wiring.
-
 internal val AppModel.items: List<VaultItem> get() = itemsModel.items
 
 internal var AppModel.query: String
@@ -17,7 +14,6 @@ internal var AppModel.query: String
         itemsModel.search.query = value
     }
 
-/** The one failure line: every feature's holder reads the same one. */
 internal val AppModel.failure: String? get() = itemsModel.failureMessage
 
 internal val AppModel.busy: Boolean get() = unlockModel.busy || settingsModel.busy

@@ -9,14 +9,10 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * The local safe's logos, through the real holder and the bundle the desktop carries: the
- * matching itself is proven in core/design, what is proven here is which field of an entry the
- * safe offers it and what a lock leaves behind.
- */
+/** Which field of an entry is matched, and what a lock leaves. The matching itself is tested in core/design. */
 class SafeBrandsTest {
 
-    /** Both dispatchers are unconfined: the matching is done before the next line. */
+    /** Both dispatchers are unconfined, so the matching is done before the next line. */
     private fun open(payload: ItemPayload): Pair<SafeModel, String> {
         val item = VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, payload = payload)
         return Fixtures.openVault(listOf(item)) to item.id.value

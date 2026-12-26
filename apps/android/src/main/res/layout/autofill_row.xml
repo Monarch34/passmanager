@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Drawn by the system in its own popup, whose colour is each maker's: Samsung's is light in the dark
-     theme too, where the system's own text colour is white. So the row brings its ground with it. -->
+<!-- With a background of its own: the system draws the row in a popup, and Samsung's stays light in the
+     dark theme. -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

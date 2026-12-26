@@ -39,33 +39,24 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.future.await
 
 /**
- * One window, an agent for the phone's vault, and — if switched on — a local safe. One
- * running copy per data directory: a second launch brings this window to the front.
- *
- * Everything the window owns is created here once and handed down: the link session, the
- * safe, the clipboard with its timer, the idle monitor, the settings. Locking is decided in
- * one place, [main]'s `lock` — for the idle timer, minimising the window and the Lock button — so
- * that nowhere else has to remember that a key or a session exists. A lock ends the phone session
- * (the phone is told) and locks the safe; both hold nothing after. Closing the window ends both.
+ * Everything the window owns is created here, and locking is decided only here, in [main]'s `lock`: it ends the phone
+ * session and locks the safe, and neither holds anything afterwards.
  */
 fun main() {
-    // Before any AWT class loads, so the name reaches the macOS menu bar and the Linux
-    // window class that desktops group taskbar entries by.
+    // Must be set before any AWT class loads.
     System.setProperty("apple.awt.application.name", "PassManager")
     System.setProperty("awt.useSystemAAFontSettings", "on")
 
     val dataDirectory = AppDirectories.dataDirectory()
-    // Before the window and before the link's server: a second launch only asks the running
-    // one to come to the front, and leaves.
+    // Before the window and the server: a second launch only asks the running one to come to the front.
     val instance = when (val claim = SingleInstance.claim(dataDirectory)) {
         InstanceClaim.AlreadyRunning -> return
         is InstanceClaim.First -> claim.instance
     }
 
-    // The first mark takes 70 ms to draw, so it starts before there is a window, off its thread.
+    // Slow to draw, so it starts before there is a window.
     val icons = CompletableFuture.supplyAsync(::appIcons)
-    // On this thread, because AWT names the window's class, which the dock goes by, after the
-    // main() that starts it.
+    // On this thread: AWT names the window's class after the main() that starts it, and the dock goes by that class.
     Toolkit.getDefaultToolkit()
     val preferences = DesktopPreferences()
 
@@ -76,14 +67,11 @@ fun main() {
         val activity = remember { ActivityMonitor() }
         val link = remember {
             LinkSessionModel(clipboard, linkSettings = {
-                // The idle setting is the session's idle timeout too; "never" leaves only the
-                // eight-hour ceiling.
+                // "Never" still leaves the session's absolute limit.
                 val idle = settings.autoLockMinutes
                 if (idle > 0) LinkSettings(idleMs = idle * 60_000L) else LinkSettings(idleMs = LinkSettings().absoluteMs)
             })
         }
-        // Constructed whether or not the safe is switched on: it is a handful of fields until
-        // a vault is opened, and its existence is what the settings switch turns on and off.
         val safe = remember {
             SafeModel(
                 vaultFiles(dataDirectory),
@@ -135,14 +123,14 @@ fun main() {
             }
 
             val holdingSomething = link.holding || safe.holding
+            // A safe on its way open counts: it would open behind a minimised window, or to whoever wakes the computer.
+            val lockable = holdingSomething || safe.unlocking.busy
             LaunchedEffect(windowState.isMinimized) {
-                // A safe on its way open counts here: it would open behind a minimised window.
-                val lockable = holdingSomething || safe.unlocking.busy
                 if (windowState.isMinimized && settings.lockOnMinimize && lockable) lock(LockCause.Minimised)
             }
-            IdleLock(activity, minutes = settings.autoLockMinutes, enabled = holdingSomething, onIdle = { lock(LockCause.Idle) })
+            IdleLock(activity, minutes = settings.autoLockMinutes, enabled = lockable, onIdle = { lock(LockCause.Idle) })
 
-            // Observes every pointer event before the screens see it, and consumes none.
+            // Sees every pointer event first and consumes none.
             val watched = Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {

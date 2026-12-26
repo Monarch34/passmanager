@@ -108,9 +108,7 @@ fun AddEditItemScreen(
     forBank: String? = null,
     title: String = "",
 ) {
-    // Asked of the model rather than remembered here (R-FLOW-12): the screen is built again on
-    // a turn, a new font size or theme, and when a window grows to two panes, and the draft has
-    // to be there each time. The model lets it go when the editor closes and when the vault locks.
+    // The model keeps the draft: this screen is built again on a turn or a new theme (R-FLOW-12).
     val editor = remember(model, existing?.id, startAs, forBank, title) {
         model.editors.draft(EditorKey(existing?.id?.value, startAs, forBank, title)) { EditorDraft(existing, startAs, title) }
     }
@@ -135,21 +133,19 @@ fun AddEditItemScreen(
 
     val images = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         model.pickerClosed()
-        if (uri != null) model.readPicked(uri, draft::add)
+        if (uri != null) model.readPicked(uri, draft)
     }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         model.pickerClosed()
-        if (uri != null) model.readPicked(uri, draft::add)
+        if (uri != null) model.readPicked(uri, draft)
     }
 
     val covered = generating || discarding || linking
 
-    // One rule for both buttons (R-BANK-04): a new card written from a bank belongs to it. The
-    // editor closes only once the entry is saved (R-FLOW-07).
+    // The editor closes only once the entry is saved (R-FLOW-07).
     fun save() {
         fields.addDraftedApp()
-        // Every gap is named at once and the cursor goes to the first (R-FLOW-09): one at a time
-        // would send the owner back to Save once for each field.
+        // Every gap is named at once, and the cursor goes to the first (R-FLOW-09).
         val gaps = required.gaps(category)
         if (gaps.isNotEmpty()) {
             required.named = true
@@ -161,6 +157,7 @@ fun AddEditItemScreen(
             forBank = forBank.takeIf { existing == null },
             draft = draft,
             picked = if (category == ItemCategory.BANK) fields.pickedCards else emptySet(),
+            from = editor.from,
             onSaved = onDone,
         )
     }
@@ -169,17 +166,15 @@ fun AddEditItemScreen(
         if (fields.dirty || draft.changed) discarding = true else onDone()
     }
 
-    // Back means the same as the arrow, including the question it may raise. Without this it
-    // would fall through to the route stack and the typed form would be gone with no warning.
+    // Without this Back would pop the route, and the typed form with it.
     BackHandler(enabled = !covered) { leave() }
 
-    // Held here rather than by the scaffold, so that an attachment opened from the bottom of the
-    // form gives the form back where it was left (R-ATTACH-04).
+    // Held here, so that the form comes back where it was after an attachment is closed (R-ATTACH-04).
     val scroll = rememberScrollState()
+    // Said at the top of the page, while Save is pressed from anywhere on it.
+    LaunchedEffect(model.failures) { if (model.failureMessage != null) scroll.scrollTo(0) }
 
-    // In place of the editor, not over it: drawn over a form that is still there, the form
-    // showed through the attachment, took its taps and was read out under it (R-ATTACH-04). What
-    // was typed lives in [fields], above this, and so does not go with the form.
+    // In place of the form, not over it: a form behind would show through and take its taps (R-ATTACH-04).
     opening?.let { open ->
         val picked = draft.picked(open)
         AttachmentViewerScreen(
@@ -190,8 +185,7 @@ fun AddEditItemScreen(
         return
     }
 
-    // Not dimmed while something is missing: a grey button says no without saying why, and a
-    // press is what names the gaps (R-FLOW-08).
+    // Not dimmed while something is missing: a press is what names the gaps (R-FLOW-09).
     val canSave = !model.saving
     ScreenScaffold(
         title = when {
@@ -208,8 +202,6 @@ fun AddEditItemScreen(
     ) {
         FailureLine(model.failureMessage, onDismiss = model::dismissFailure)
         if (existing == null && startAs == null) {
-            // Wrapped rather than scrolled: five kinds fit in two short lines on the narrowest
-            // phone, and a kind that has to be scrolled to is a kind nobody finds.
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Metrics.Space.XS.dp),
                 verticalArrangement = Arrangement.spacedBy(Metrics.Space.XS.dp),
@@ -217,15 +209,13 @@ fun AddEditItemScreen(
                 CategoryOrder.forEach { option ->
                     CategoryChip(option.label, category == option) {
                         category = option
-                        // Gaps are named once Save finds them, and Save has not looked at this kind.
+                        // Save has not looked at this kind yet.
                         required.named = false
                     }
                 }
             }
         }
         when (category) {
-            // A note is a page and an identity is a person; each has a form of its own. Every
-            // other kind is a title, the fields it holds, then its notes.
             ItemCategory.NOTE -> NoteForm(fields, required)
             ItemCategory.IDENTITY -> IdentityForm(fields, required)
             else -> {
@@ -235,8 +225,7 @@ fun AddEditItemScreen(
                 }
                 PanelCard {
                     if (category == ItemCategory.LOGIN) {
-                        // First, because it gives the title. A web address here; identity has a field
-                        // with the same label and the same backing property, and there it is a street.
+                        // First, because it gives the title.
                         CardField(
                             Glyphs.WEB,
                             "Address",
@@ -289,7 +278,6 @@ fun AddEditItemScreen(
                     ItemCategory.CARD -> {
                         val securityCode = remember { FocusRequester() }
                         PanelCard {
-                            // In the order they are read off a card.
                             CardField(
                                 Glyphs.CREDIT_CARD,
                                 "Number",
@@ -302,9 +290,6 @@ fun AddEditItemScreen(
                                     .takeIf { CardNumber.isMistyped(fields.cardNumber) },
                                 focus = required.focus(RequiredField.CARD_NUMBER),
                                 input = FieldInput.Digits,
-                                // Digits are stored; the grouping is drawn. Keeping the separators out
-                                // of the value is what lets the field regroup a number the moment it
-                                // turns out to be an Amex, and what keeps the vault free of typography.
                                 transform = CardGrouping,
                             )
                             CardFieldDivider()
@@ -324,8 +309,7 @@ fun AddEditItemScreen(
                                 called = "security code",
                                 modifier = Modifier.onFocusChanged { typingCode = it.hasFocus },
                                 input = FieldInput.Digits,
-                                // Said rather than enforced, and only of a code that was left: every
-                                // one is too short until its third digit.
+                                // Said, not enforced, and only once the field is left: every code starts too short.
                                 supporting = "Security codes are 3 or 4 digits."
                                     .takeIf { !typingCode && fields.cardCvc.isNotEmpty() && fields.cardCvc.length !in 3..4 },
                                 focus = securityCode,
@@ -343,8 +327,7 @@ fun AddEditItemScreen(
                     ItemCategory.BANK -> PanelCard {
                         CardField(Glyphs.BANK, "Bank", fields.bankName, { fields.bankName = it }, input = FieldInput.Name)
                         CardFieldDivider()
-                        // Secret, but not Digits: an IBAN starts with letters, and a keypad would
-                        // make one impossible to type.
+                        // Not FieldInput.Digits: an IBAN starts with letters.
                         HiddenField(
                             Glyphs.NUMBER,
                             "Account",
@@ -363,8 +346,6 @@ fun AddEditItemScreen(
                     else -> Unit
                 }
                 PanelCard { NotesField(fields) }
-                // What the entry is linked to comes after everything typed into it, as a section
-                // of its own, so the notes above are never read as part of it.
                 when (category) {
                     ItemCategory.CARD -> LinkedApps(fields)
                     ItemCategory.BANK -> CardLinks(model, fields) { linking = true }
@@ -377,8 +358,7 @@ fun AddEditItemScreen(
             SectionHeader("Attachments")
             val shown = draft.shown
             if (shown.isNotEmpty()) {
-                // Removed without a question: like a cleared field, it is only gone once
-                // the entry is saved, and closing without saving brings it back (R-ATTACH-06).
+                // No question asked: it is gone only once the entry is saved (R-ATTACH-06).
                 AttachmentTiles(shown, onOpen = { opening = it }, onRemove = draft::remove)
             }
             if (shown.size < VaultSession.MaxAttachmentsPerItem) {
@@ -440,12 +420,7 @@ fun AddEditItemScreen(
     }
 }
 
-/**
- * The bank's own cards, each with the way to take it off, and the way to another of the vault's.
- *
- * A card is only ever picked: a link is an identifier, and one typed by hand would name nothing.
- * It is not made here either, because the bank it would be linked to may not be saved yet.
- */
+/** A card is picked and not made here: the bank it would be linked to may not be saved yet. */
 @Composable
 private fun CardLinks(model: ItemsModel, fields: EditableFields, onAdd: () -> Unit) {
     val cards = model.items.filter { it.category == ItemCategory.CARD }
@@ -468,46 +443,42 @@ private fun CardLinks(model: ItemsModel, fields: EditableFields, onAdd: () -> Un
     }
 }
 
-/** Which editor a draft belongs to: the entry it edits, or what a new one starts as. */
+/** [id] is the entry being edited; null for a new one. */
 internal data class EditorKey(val id: String?, val startAs: ItemCategory?, val forBank: String?, val title: String)
 
-/**
- * Everything an open editor holds that the screen drawing it must not take with it
- * (R-FLOW-12): the fields, the files picked for it, and which sheet was open over it. Held by
- * [OpenEditors], never by the composition and never in the instance state.
- */
+/** What an open editor holds. [OpenEditors] owns it, never the composition or the instance state (R-FLOW-12). */
 internal class EditorDraft(existing: VaultItem?, startAs: ItemCategory?, title: String) {
     var category by mutableStateOf(existing?.category ?: startAs ?: ItemCategory.LOGIN)
     val fields = EditableFields(existing, title)
     val required = RequiredCheck(fields)
 
-    // Both kinds that have a password have exactly one, so one flag is enough to say which
-    // field a generated password belongs to.
+    // One flag is enough: a kind that has a password has exactly one.
     var generating by mutableStateOf(false)
     var discarding by mutableStateOf(false)
     var linking by mutableStateOf(false)
     var opening by mutableStateOf<Attachment?>(null)
 
-    /** Files are held here until Save, like every field (R-ATTACH-06), and let go with the editor. */
+    /** The entry without what was typed: as it was opened, and as this application has written it since. */
+    var from = existing
+
+    fun linkedMeanwhile(card: ItemId, here: Boolean) {
+        fields.linkedMeanwhile(card, here)
+        val bank = from?.payload as? ItemPayload.Bank ?: return
+        val cards = if (here) (bank.cardIds + card).distinct() else bank.cardIds - card
+        from = from?.copy(payload = bank.copy(cardIds = cards))
+    }
+
+    /** Held until Save, like every field (R-ATTACH-06). */
     val attachments = AttachmentDraft()
 
-    /**
-     * The name a new entry will have, chosen once: a save that fails after the entry went in
-     * is tried again onto the same entry, not onto a second one.
-     */
+    /** Chosen once: a save tried again after a failure must write the same entry, not a second one. */
     val newId = ItemId.random()
 
-    /** The editor has closed: the files it was holding go now, not when the draft is collected. */
+    /** Lets the picked files go now, not when the draft is collected. */
     fun close() = attachments.close()
 }
 
-/**
- * What a save found missing (R-FLOW-08, R-FLOW-09), read off [fields] as they are typed.
- *
- * Nothing is named until Save is pressed: a form that opens covered in red for fields not yet
- * reached is a form telling the owner off for starting. From the first press on, each gap is
- * named under its field and the name goes the moment the field is filled.
- */
+/** What a save found missing (R-FLOW-08, R-FLOW-09). Nothing is named until Save is pressed. */
 internal class RequiredCheck(private val fields: EditableFields) {
     var named by mutableStateOf(false)
     private val cursor = RequiredField.entries.associateWith { FocusRequester() }
@@ -548,7 +519,7 @@ internal class RequiredCheck(private val fields: EditableFields) {
     }
 }
 
-/** One holder for every field any kind might use, so switching kind keeps what was typed. */
+/** One holder for every kind, so that switching kind keeps what was typed. */
 internal class EditableFields(existing: VaultItem?, title: String = "") {
     var title by mutableStateOf(existing?.payload?.title ?: title)
     var notes by mutableStateOf(existing?.payload?.notes?.reveal { it }.orEmpty())
@@ -563,7 +534,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
     var cardColour by mutableIntStateOf(0)
     var linkedApps by mutableStateOf(emptyList<String>())
 
-    /** An app typed but not yet added. Kept here so that it outlives the form while a file is open. */
+    /** Typed but not yet added. */
     var appDraft by mutableStateOf("")
     var bankName by mutableStateOf("")
     var accountNumber by mutableStateOf("")
@@ -574,20 +545,15 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
     var company by mutableStateOf("")
 
     /**
-     * The cards this account issues.
-     *
-     * Held whole, including identifiers that name nothing in this vault. Those are never
-     * rendered — there is nothing to render — and [pick] and [unlink] cannot reach them,
-     * which is the point: a card deleted on another device leaves every bank that names it
-     * dangling here, and an editor that saved only what it could resolve would delete those
-     * links permanently the first time anyone opened this screen.
+     * Includes identifiers that name nothing in this vault. They are not shown, and [pick] and [unlink] cannot
+     * reach them: leaving them out here would delete those links on the next save.
      */
     var cardIds by mutableStateOf((existing?.payload as? ItemPayload.Bank)?.cardIds.orEmpty())
         private set
 
     private val earlierBank = existing?.payload as? ItemPayload.Bank
 
-    /** Those of [cardIds] picked in this form. Saved, they leave the bank they were with (R-BANK-08). */
+    /** Those picked in this form. Saved, they leave the bank they were with (R-BANK-08). */
     var pickedCards = emptySet<ItemId>()
         private set
 
@@ -600,7 +566,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
         if (id !in cardIds) cardIds = cardIds + id
     }
 
-    /** The vault linked [id], [here] or to another bank, while this form was open: part of what was loaded, not a change made here. */
+    /** The vault made the link while this form was open, so it is part of what was loaded, not a change made here. */
     fun linkedMeanwhile(id: ItemId, here: Boolean) {
         if (here) link(id) else unlink(id)
         loaded = (loaded - id.value).let { if (here) it + id.value else it }
@@ -611,7 +577,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
         pickedCards = pickedCards - id
     }
 
-    /** Names are kept as typed but matched case-insensitively, so "Steam" is not added twice. */
+    /** Matched without case, so that "Steam" is not added twice. */
     fun linkApp(name: String) {
         val trimmed = name.trim()
         if (trimmed.isNotEmpty() && linkedApps.none { it.equals(trimmed, ignoreCase = true) }) {
@@ -619,7 +585,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
         }
     }
 
-    /** The title last taken from the address. It follows the address until the owner writes one (R-FLOW-24). */
+    /** The title last taken from the address, which it follows until the owner writes one (R-FLOW-24). */
     private var siteTitle = ""
 
     fun nameAfterSite(site: String) {
@@ -628,7 +594,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
         siteTitle = site
     }
 
-    /** Links [appDraft]: at its own button, at the keyboard's key, and at Save, which would drop it. */
+    /** Save calls this too: an app typed and not added would be lost. */
     fun addDraftedApp() {
         linkApp(appDraft)
         appDraft = ""
@@ -638,17 +604,15 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
         linkedApps = linkedApps - name
     }
 
-    /** What was loaded, so that Back can tell a typed-in form from an untouched one. */
     private var loaded: List<String>
 
-    /** Every field this screen can write, in one order, for comparing against [loaded]. */
+    /** Every field this screen can write: a change to one left out would be dropped on Back without a question. */
     private fun snapshot() = listOf(
         title, notes, username, address, password, cardholderName, cardNumber, cardCvc,
         cardExpiry, bankName, accountNumber, firstName, lastName, email, phone, company,
         cardColour.toString(), appDraft,
     ) + cardIds.map { it.value } + linkedApps
 
-    /** True once anything at all has been typed or linked. Read on Back, and nowhere else. */
     val dirty: Boolean get() = snapshot() != loaded
 
     init {
@@ -702,9 +666,7 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
                 colour = cardColour,
                 linkedApps = linkedApps,
             )
-            // The history is not a field this screen renders, so it is not one this screen
-            // decides. withHistoryFrom carries the old list forward and captures the password
-            // being replaced, in the model, where both applications reach the same answer.
+            // This screen does not show the history: it is carried over, with the password being replaced.
             ItemCategory.BANK -> ItemPayload.Bank(
                 title = title, notes = secretNotes,
                 bankName = bankName,
@@ -719,27 +681,21 @@ internal class EditableFields(existing: VaultItem?, title: String = "") {
             )
             ItemCategory.NOTE -> ItemPayload.Note(title = title, notes = secretNotes)
         }
-        // An edit keeps the identity, the creation time, and the modification time of an
-        // entry nothing was actually typed into. All three rules live on the item.
         return existing?.edited(payload, now)
             ?: VaultItem(id = newId, createdAt = now, updatedAt = now, payload = payload)
     }
 }
 
 /**
- * The card as it is being typed, small, and the colours it can wear beside it.
- *
- * Small, because a face the width of the screen pushed the fields off the first one; and drawn at
- * all, because a colour is chosen by how the card looks in it. It turns to its back for as long as
- * the security code is typed. Its bank is the one [from], the card or the bank entry it is made for,
- * says; else the one its name is, found while the name is typed (R-CARD-06).
+ * Shows its back while the security code is typed. Its bank is the one [from] has, the card or the bank entry
+ * it is made for; else the one its title names (R-CARD-06).
  */
 @Composable
 private fun CardLooks(model: ItemsModel, fields: EditableFields, from: ItemId?, typingCode: Boolean) {
     var named by remember { mutableStateOf(from?.let(model.brands::of)) }
     LaunchedEffect(fields.title) { model.bankNamed(fields.title) { named = it } }
     val bank = from?.let(model.brands::bankOf) ?: named
-    // As the card's page reads it, which has only the digits of a number written with words.
+    // As the card's page reads it: of a number written with words, only the digits.
     val digits = CardNumber.digitsOf(fields.cardNumber)
     val look = model.brands.look(fields.cardColour, digits, bank)
     val print = CardPrint(
@@ -751,7 +707,7 @@ private fun CardLooks(model: ItemsModel, fields: EditableFields, from: ItemId?, 
         codeOnFront = CardNumber.codeOnFront(digits),
     )
     BoxWithConstraints {
-        // The card gives way to the colours on a narrow phone: they have to answer a finger.
+        // On a narrow phone the card gives way, since a colour has to keep its touch target.
         val gap = Metrics.Space.S.dp
         val card = minOf(152.dp, maxWidth - gap - Metrics.Size.TOUCH_TARGET.dp * SwatchColumns)
         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
@@ -761,15 +717,7 @@ private fun CardLooks(model: ItemsModel, fields: EditableFields, from: ItemId?, 
     }
 }
 
-/**
- * The six faces a card can wear, as swatches. The first is the one nobody has to choose: the
- * [bank]'s own colour when the bank is known.
- *
- * Six and no picker: a free colour is one the owner sets once and never matches again, and what
- * a card face has to be is *distinct from the other cards*, not exact. The chosen one is marked
- * with a tick as well as a ring, because a ring around one of six colours is the kind of state
- * that disappears in sunlight and in a screenshot.
- */
+/** The first is the [bank]'s own colour when the bank is known. */
 @Composable
 private fun CardColours(selected: Int, bank: BrandMark?, modifier: Modifier, onPick: (Int) -> Unit) {
     FlowRow(modifier.widthIn(max = 240.dp), maxItemsInEachRow = SwatchColumns) {
@@ -815,13 +763,6 @@ private fun CardColours(selected: Int, bank: BrandMark?, modifier: Modifier, onP
 
 private const val SwatchColumns = 3
 
-/**
- * Where this card is on file.
- *
- * Typed by hand and kept as text, because the alternative — offering a list of shops — would
- * either be a list this application ships and ages, or a list it fetches, and a password manager
- * asking a server which shops exist is a password manager telling a server about its owner.
- */
 @Composable
 private fun LinkedApps(fields: EditableFields) {
     SectionHeader("Used with")
@@ -872,20 +813,8 @@ private fun LinkedApps(fields: EditableFields) {
     }
 }
 
-/**
- * A note, written on the page itself, the way a notes app opens a new one: the title in large
- * type and the text under it, with no boxes, no rule and no frame. The placeholders are the only
- * marks on an empty page, and they say what goes where.
- *
- * The body is tall enough to be somewhere to write before anything is on it, and all of it is
- * the body: a tap anywhere under the title puts the cursor in the text.
- */
 @Composable
 private fun NoteForm(fields: EditableFields, required: RequiredCheck) {
-    // One sheet of paper: the title at its head, a hairline, and the page under it. On the bare
-    // background the two fields read as loose text with no edge to write inside; a card of their
-    // own gives the note the same white page it has on the entry, so it does not change shape
-    // when it is saved.
     PanelCard {
         BareField(
             label = "Title",
@@ -913,25 +842,16 @@ private fun NoteForm(fields: EditableFields, required: RequiredCheck) {
     }
 }
 
-// The paper's margin: the card's own inset at the sides, a little more air above and below.
 private val NotePaperPadding = PaddingValues(horizontal = Metrics.Space.M.dp, vertical = Metrics.Space.S.dp)
 
-/**
- * An identity, laid out the way a phone's contact editor lays out a person: the person's circle
- * in the middle at the top, then the fields in cards — the entry's name, who the person is, how
- * to reach them, notes. The initials in the circle follow the name as it is typed.
- *
- * The entry's own name is "Entry name" here rather than "Title": on a form about a person,
- * "Title" reads as Mr or Dr.
- */
+/** "Entry name" and not "Title", which on a form about a person reads as Mr or Dr. */
 @Composable
 private fun IdentityForm(fields: EditableFields, required: RequiredCheck) {
     Box(Modifier.fillMaxWidth().padding(vertical = Metrics.Space.XS.dp), contentAlignment = Alignment.Center) {
         PersonAvatar(initialsOf(fields.firstName, fields.lastName, ""), size = AvatarSize)
     }
     PanelCard {
-        // Not required: left empty, the entry takes the person's name, and says so here once there
-        // is a name to take (R-FLOW-08).
+        // Not required: left empty, the entry takes the person's name (R-FLOW-08).
         val named = ItemPayload.Identity.titleOr(fields.title, fields.firstName, fields.lastName)
         CardField(
             Glyphs.LABEL,
@@ -961,17 +881,14 @@ private fun IdentityForm(fields: EditableFields, required: RequiredCheck) {
         CardFieldDivider()
         CardField(Glyphs.EMAIL, "Email", fields.email, { fields.email = it }, input = FieldInput.Email)
         CardFieldDivider()
-        // A street here, which is prose and may take more than one line. A login has a field with
-        // the same backing property, and there it is a web address.
+        // A street here; for a login the same property is a web address.
         CardField(Glyphs.PLACE, "Address", fields.address, { fields.address = it }, singleLine = false)
     }
     PanelCard { NotesField(fields) }
 }
 
-/** Said under an entry's attachments, on its page and on its form. */
 internal const val AttachmentsKept = "Encrypted in the vault. Other apps can't read them."
 
-/** The notes every kind but a note has, as somewhere to write rather than one more line. */
 @Composable
 private fun NotesField(fields: EditableFields) {
     CardField(
@@ -984,20 +901,13 @@ private fun NotesField(fields: EditableFields) {
     )
 }
 
-// About three lines of body text under the name: room to start writing without scrolling.
 private const val NotesHeight = 120
 
-// Tall enough to read as a page with nothing on it yet: about eleven lines of body text.
 private const val NotePageHeight = 280
 
-// The size a contact editor draws the person at: the one large thing on the form, and the same
-// size as on the entry itself, so the person does not change size when the form is saved.
+// The same as on the entry's page, so that the person does not change size on save.
 private const val AvatarSize = 88
 
-/**
- * Save, in the bar: the one thing a form is for, where the eye ends up after the last field and
- * where it stays reachable with the keyboard up.
- */
 @Composable
 private fun SaveAction(enabled: Boolean, onClick: () -> Unit) {
     Button(

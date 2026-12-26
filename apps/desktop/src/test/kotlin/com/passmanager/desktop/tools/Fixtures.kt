@@ -29,25 +29,18 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-/**
- * What the tests and the preview renderer share: stores that live in memory, a key
- * derivation cheap enough to run hundreds of times, and a vault of representative entries.
- */
 object Fixtures {
 
     const val Passphrase = "correct horse battery staple"
 
-    /**
-     * The smallest legal Argon2 cost. The tests are about what the desktop does around the
-     * derivation, not about the derivation, which core:crypto's vectors already pin.
-     */
+    /** The smallest legal cost, for speed. */
     val CheapKdf = Argon2Parameters(memoryKib = 8 * 1024, iterations = 1, parallelism = 1)
 
     class MemoryVaultStore : VaultFileStore {
         var bytes: ByteArray? = null
         var writes = 0
 
-        /** What the disk says to every write once it is set, as an exception's own message. */
+        /** The message of the exception every write throws once this is set. */
         var failure: String? = null
         override fun exists() = bytes != null
         override fun read(): ByteArray = bytes ?: error("no vault")
@@ -57,7 +50,7 @@ object Fixtures {
             writes++
         }
         override fun delete() { bytes = null }
-        // The desktop tests run every operation inline on one thread: never contended.
+        // Never contended: the tests run every operation on one thread.
         override fun lock(timeoutMillis: Long): VaultLockAttempt =
             VaultLockAttempt.Acquired(object : VaultFileLock { override fun release() = Unit })
     }
@@ -65,10 +58,9 @@ object Fixtures {
     class MemoryBlobStore : BlobFileStore {
         val files = LinkedHashMap<String, ByteArray>()
 
-        /** As [MemoryVaultStore.failure], for the attachments. */
         var failure: String? = null
 
-        /** Run before each write, for what happens while an import moves its attachments in. */
+        /** Runs before each write. */
         var beforeWrite: () -> Unit = {}
         override fun list(): List<String> = files.keys.toList()
         override fun read(id: String): ByteArray = files[id] ?: error("no blob $id")
@@ -82,11 +74,7 @@ object Fixtures {
         override fun sweepUnfinished() = Unit
     }
 
-    /**
-     * A holder whose every operation completes before the call returns: both dispatchers are
-     * unconfined, so the vault's work runs inline and its outcome is applied inline. A test about
-     * what happens in between passes a [worker], and a [main], that it runs by hand.
-     */
+    /** With the default dispatchers every operation is over before its call returns. */
     fun holder(
         store: VaultFileStore = MemoryVaultStore(),
         blobs: BlobFileStore = MemoryBlobStore(),
@@ -110,10 +98,10 @@ object Fixtures {
         maxImportBytes = maxImportBytes,
     )
 
-    /** One pass more than this app's exports ask for, so opening it is asked about first (R-IMPORT-03). */
+    /** One pass more than this app's exports, so opening such a file is asked about first. */
     val MorePasses = Argon2Parameters(memoryKib = 8 * 1024, iterations = Argon2Parameters.Export.iterations + 1, parallelism = 1)
 
-    /** A backup of another vault with one entry, sealed under [passphrase] at the cost of [MorePasses]. */
+    /** A backup of another vault with one entry, at the cost of [MorePasses]. */
     fun costlyBackup(passphrase: String): File {
         val elsewhere = Secret.ofUtf8(Passphrase).use { Vault.create(MemoryVaultStore(), MemoryBlobStore(), it, CheapKdf) }
         elsewhere.save(sampleItems().first())
@@ -121,14 +109,13 @@ object Fixtures {
         return File.createTempFile("costly", ".pmvault").apply { writeBytes(sealed) }
     }
 
-    /** Where a backup in between is; a test finds it empty at any moment. */
+    /** Must be empty at any moment: a backup in transit leaves no visible file. */
     val transferFolder: File = Files.createTempDirectory("transfer").toFile()
 
-    /** A clipboard that never clears itself, over [board] when a test reads what was copied. */
+    /** Never clears itself. */
     fun clipboard(board: Clipboard = Clipboard("test")): SecureClipboard =
         SecureClipboard(CoroutineScope(Dispatchers.Unconfined), { board }) { 0 }
 
-    /** What a machine remembers about the vaults it opened, kept in memory (ADR-0014). */
     class MemoryFreshness : FreshnessRecord {
         val remembered = HashMap<String, Long>()
         override fun highest(vaultId: String): Long? = remembered[vaultId]
@@ -137,7 +124,7 @@ object Fixtures {
         }
     }
 
-    /** A locked safe whose file was put back to an older copy, asking what to do (ADR-0014). */
+    /** A locked safe whose file was put back to an older copy, asking what to do. */
     fun olderCopy(): SafeModel {
         val store = MemoryVaultStore()
         val vault = holder(store)
@@ -151,12 +138,12 @@ object Fixtures {
         return vault
     }
 
-    /** A few hundred bytes that say they are a picture of 26000 by 26000, 2 GB once decoded. */
+    /** A small file that says it is 26000 by 26000 pixels, 2 GB once decoded. */
     fun hugePicture(): ByteArray {
         val out = ByteArrayOutputStream()
         ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "jpeg", out)
         val bytes = out.toByteArray()
-        // The frame header: FF C0, its length and the sample depth, then the height and the width.
+        // The frame header: FF C0, length (2 bytes), sample depth (1), height (2), width (2).
         val frame = bytes.indices.first { bytes[it] == 0xFF.toByte() && bytes[it + 1] == 0xC0.toByte() }
         ByteBuffer.wrap(bytes).putShort(frame + 5, 26_000).putShort(frame + 7, 26_000)
         return bytes
@@ -164,7 +151,6 @@ object Fixtures {
 
     val About = AboutApp(appVersion(), File("/home/example/.local/share/passmanager"))
 
-    /** An open vault holding [items], created with [Passphrase]. */
     fun openVault(items: List<VaultItem> = sampleItems(), vault: SafeModel = holder()): SafeModel {
         vault.unlocking.create(Passphrase)
         check(vault.phase == SafeModel.Phase.Unlocked) { "fixture vault did not open: ${vault.outcome.failure}" }
@@ -172,7 +158,7 @@ object Fixtures {
         return vault
     }
 
-    /** Six entries, one of every kind plus a second login, with a bank that names the card. */
+    /** One of every kind and a second login; the bank names the card. */
     fun sampleItems(): List<VaultItem> {
         val now = 1_757_000_000_000L
         fun item(payload: ItemPayload, offset: Int) =

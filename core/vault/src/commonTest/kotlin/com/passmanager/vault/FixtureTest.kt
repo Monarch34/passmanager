@@ -26,8 +26,8 @@ class FixtureTest {
 
     @Test
     fun `R-VAULT-11 the fixtures are byte for byte the ones first written`() {
-        // A fixture changed together with the code would pass the two tests below and prove
-        // nothing about files already on phones. A new format gets a new file instead.
+        // A fixture changed together with the code would prove nothing about files already on phones. A
+        // new format gets a new file instead.
         val pinned = mapOf(
             "vault/v2-device.json" to "8e54f81bd985db648df83cfb285ca1ef98785206b40af219cfaafc7b6ecf51ee",
             "vault/v2-device.pmvault" to "8981e87702cc7271fe5a20801ddf34dc9b2d68cdc8a0eff6f9345d581bb2872f",
@@ -136,7 +136,6 @@ class FixtureTest {
             assertEquals(obj.num("createdAt"), item.createdAt, "createdAt for $id")
             assertEquals(obj.num("updatedAt"), item.updatedAt, "updatedAt for $id")
             assertEquals(obj.str("title"), item.payload.title, "title for $id")
-            // Fixture assertions compare synthetic decrypted values against the pinned JSON.
             assertEquals(obj.str("notes"), item.payload.notes.reveal { it }, "notes for $id")
             assertPayloadMatch(obj, item.payload, id)
         }
@@ -214,7 +213,6 @@ class FixtureTest {
 
             val opened = assertNotNull(session.openAttachment(actual.id), "could not open $filename")
             opened.use { secret ->
-                // Reveal synthetic fixture attachment bytes to verify size and SHA-256 digest.
                 secret.reveal { bytes ->
                     assertEquals(obj.num("size"), bytes.size.toLong(), "opened size for $filename")
                     assertEquals(obj.str("sha256"), sha256(bytes).toHex(), "sha256 for $filename")

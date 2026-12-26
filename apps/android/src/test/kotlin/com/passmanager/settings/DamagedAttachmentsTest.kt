@@ -1,14 +1,21 @@
 package com.passmanager.settings
 
 import android.net.Uri
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.passmanager.app.AppModel
 import com.passmanager.app.attachBytes
 import com.passmanager.app.create
 import com.passmanager.app.failure
 import com.passmanager.app.items
 import com.passmanager.app.save
+import com.passmanager.app.unlock
 import com.passmanager.crypto.kdf.Argon2Parameters
 import com.passmanager.data.AndroidBlobFileStore
 import com.passmanager.domain.item.ItemId
@@ -17,6 +24,9 @@ import com.passmanager.domain.item.SecretText
 import com.passmanager.domain.item.VaultItem
 import com.passmanager.flows.resetAppStorage
 import com.passmanager.tools.ScreenRenderer
+import com.passmanager.ui.components.LocalNotices
+import com.passmanager.ui.components.rememberNotices
+import com.passmanager.ui.listedAttachments
 import com.passmanager.ui.theme.PassManagerTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -57,6 +67,61 @@ class DamagedAttachmentsTest {
         model.settingsModel.writeExport(uri) {}
 
         assertEquals("The backup was saved without 1 damaged attachment that can't be read.", model.failure)
+    }
+
+    @Test
+    fun `R-ATTACH-12 the settings remove the attachments that no longer open and no other`() {
+        resetAppStorage(application)
+        val model = AppModel(application, Dispatchers.Unconfined, createCost = Cheap)
+        model.create(Passphrase)
+        model.save(VaultItem(ItemId.random(), 1, 1, ItemPayload.Note("Passport", notes = SecretText.of(""))))
+        repeat(2) { model.attachBytes(model.items.single(), "scan-$it.png", "image/png", ByteArray(100)) }
+        var shown by mutableStateOf(true)
+        rule.setContent {
+            CompositionLocalProvider(LocalNotices provides rememberNotices()) {
+                PassManagerTheme { if (shown) SettingsScreen(model.settingsModel, onBack = {}) }
+            }
+        }
+        rule.onNodeWithText("unreadable", substring = true).assertDoesNotExist()
+        shown = false
+        rule.waitForIdle()
+
+        // In its sealed details, which say whose it is.
+        blobs.listFiles()!!.first().let { scan ->
+            scan.writeBytes(scan.readBytes().also { it[100] = (it[100].toInt() xor 1).toByte() })
+        }
+        model.lock()
+        model.unlock(Passphrase)
+        shown = true
+        rule.onNodeWithText("Remove 1 unreadable attachment").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(2, blobs.list()!!.size)
+        rule.onNodeWithText("Remove").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("unreadable", substring = true).assertDoesNotExist()
+        assertEquals(1, blobs.list()!!.size)
+        assertEquals(1, model.listedAttachments(model.items.single()).size)
+    }
+
+    @Test
+    fun `R-ATTACH-12 the settings say so when an unreadable attachment could not be removed`() {
+        resetAppStorage(application)
+        val model = AppModel(application, Dispatchers.Unconfined, createCost = Cheap)
+        model.create(Passphrase)
+        blobs.mkdirs()
+        File(blobs, "0123456789abcdef").writeBytes(byteArrayOf(1))
+        blobs.setWritable(false)
+        var removed = false
+        try {
+            model.settingsModel.removeUnreadableAttachments { removed = true }
+        } finally {
+            blobs.setWritable(true)
+        }
+
+        assertEquals(false, removed)
+        assertEquals("The unreadable attachments couldn't be removed. Try again.", model.failure)
+        assertEquals(1, model.settingsModel.unreadableAttachments)
     }
 
     @Test
@@ -113,6 +178,7 @@ class DamagedAttachmentsTest {
     }
 
     private companion object {
+        const val Passphrase = "correct horse battery staple"
         val Cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
     }
 }

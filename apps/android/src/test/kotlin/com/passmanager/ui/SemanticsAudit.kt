@@ -15,10 +15,7 @@ import com.passmanager.tools.Phones
 import com.passmanager.tools.ScreenRenderer
 import kotlin.test.assertTrue
 
-/**
- * R-ACCESS-01's check, for every test that proves it: every tappable control, toggle and text
- * field in the merged semantics tree has a name a screen reader can say, and a role.
- */
+/** R-ACCESS-01: every tappable control, toggle and text field has a name a screen reader can say, and a role. */
 internal object SemanticsAudit {
 
     fun assertAccessible(screen: String, phone: Phone = Phones.last(), content: @Composable () -> Unit) {

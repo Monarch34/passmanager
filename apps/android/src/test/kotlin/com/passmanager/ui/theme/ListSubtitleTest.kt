@@ -6,10 +6,6 @@ import com.passmanager.domain.item.VaultItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The line under an identity's title in the list says who it is — unless the title already does,
- * which is what an identity saved without a name of its own is called (R-FLOW-08, R-FLOW-13).
- */
 class ListSubtitleTest {
 
     private fun identity(title: String, first: String = "", last: String = "", email: String = "") =

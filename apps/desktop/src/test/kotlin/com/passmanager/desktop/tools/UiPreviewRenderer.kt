@@ -70,20 +70,18 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skiko.MainUIDispatcher
 
-/** A window size the renderer draws at, in logical pixels, and the density it draws with. */
+/** In logical pixels. */
 class Viewport(val name: String, val width: Int, val height: Int, val density: Float)
 
-/** A wide window and a narrow one at the 1.5x scaling a modern laptop uses, and the one the app opens with. */
 val Viewports = listOf(
     Viewport("wide", 1200, 760, 1.5f),
     Viewport("default", DesktopPreferences.DefaultWindowWidth, DesktopPreferences.DefaultWindowHeight, 1f),
     Viewport("narrow", 480, 760, 1.5f),
 )
 
-/** One state of the application worth looking at, drawn from plain values. */
 class Scenario(
     val name: String,
-    /** What is clicked before the picture is taken, in order. */
+    /** Clicked in this order before the picture is taken. */
     val click: List<String> = emptyList(),
     val content: @Composable () -> Unit,
 )
@@ -100,7 +98,6 @@ private val agentItems = listOf(
     Item("id-6", "Wikipedia", "ayse.y", "https://wikipedia.org", "login"),
 )
 
-/** The logos the agent's list wears, matched at once from the bundle on the classpath. */
 private val agentBrands = BrandMarks(CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined).apply {
     present(agentItems.map { it.id to BrandQuery(it.url, it.title) })
 }
@@ -112,7 +109,7 @@ private const val PreviewQr =
 private fun agentList(session: AgentSession = AgentSession(agentItems)) =
     AgentBrowser(session, AgentActions({}, {}, {}, { _, _, _ -> }, {}, {}), brands = agentBrands::of)
 
-/** The agent after the owner clicked the entry called [open]. */
+/** After the entry called [open] was clicked. */
 private fun agentPage(name: String, open: String, session: AgentSession) =
     Scenario("link-entry-$name", click = listOf(open)) { agentList(session) }
 
@@ -121,11 +118,10 @@ private fun fetched(id: String, vararg values: Pair<EntryField, String>, previou
 
 fun scenarios(): List<Scenario> {
     val settings = AppSettings(DesktopPreferences.inMemory())
-    // Remembered, so a recomposition draws the same vault rather than a fresh one.
+    // Remembered, so that a recomposition draws the same vault.
     fun safe(prepare: (SafeModel) -> Unit): @Composable () -> Unit = {
         SafeShell(remember { Fixtures.openVault().also(prepare) })
     }
-    // The whole window with the local safe in it, or the settings over it.
     fun window(settingsOpen: Boolean = false, prepare: (SafeModel) -> Unit): @Composable () -> Unit = {
         val link = remember {
             LinkSessionModel(Fixtures.clipboard(), { LinkSettings() }, addresses = { emptyList() }, main = Dispatchers.Unconfined)
@@ -140,7 +136,6 @@ fun scenarios(): List<Scenario> {
         )
     }
     return listOf(
-        // The agent, every screen.
         Scenario("link-no-network") { NoNetworkPane(onRetry = {}) },
         Scenario("link-pair") { PairPane(PreviewQr, "home-pc", "192.168.1.20", 48792) },
         Scenario("link-code") { EnterCodePane(status = "That wasn't the code. 2 tries left.", onSubmit = {}, onCancel = {}) },
@@ -192,14 +187,12 @@ fun scenarios(): List<Scenario> {
         Scenario("link-suspended") { SuspendedPane(TimeSource.Monotonic.markNow() + 47.seconds) },
         Scenario("link-ended") { EndedPane(DesktopLink.EndReason.Idle, lockedBy = null, onPairAgain = {}) },
         Scenario("link-ended-minimised") { EndedPane(DesktopLink.EndReason.Closed, LinkSessionModel.LockCause.Minimised, onPairAgain = {}) },
-        // The top row, over the list it names.
         Scenario("shell-agent") {
             Column {
                 TopBar(remember { ShellState() }, safeAvailable = true, standing = Standing("Pixel 9", "Check number 54 41 61"), onLock = {})
                 agentList()
             }
         },
-        // The optional local safe.
         Scenario("safe-create") { CreateVaultScreen(remember { Fixtures.openVault().also { it.unlocking.startOver() } }.unlocking) },
         Scenario("safe-locked") { LockScreen(remember { Fixtures.openVault().also { it.lock() } }.unlocking) },
         Scenario("sheet-forgotten", click = listOf("Forgot your passphrase?")) {
@@ -226,13 +219,11 @@ fun scenarios(): List<Scenario> {
                 it.outcome.refuse("This entry couldn't be saved. Check that the disk has free space, then try again.")
             },
         ),
-        // The questions, each over the pane that asks it.
         Scenario("sheet-generator") {
             safe { it.navigation.route = SafeRoute.Edit(null) }()
             GeneratorSheet(onCancel = {}, onUse = {})
         },
-        // The generator's well at fixed lengths, as wide as the generator sheet makes it. The
-        // generator draws a new password every time; this is where a wrap is seen the same way twice.
+        // Fixed passwords, because the generator draws a new one every time.
         Scenario("drawn-passwords") {
             Column(
                 Modifier.padding(24.dp).widthIn(max = 432.dp),
@@ -290,7 +281,6 @@ fun scenarios(): List<Scenario> {
                 onSubmit = { _, _ -> },
             )
         },
-        // Settings, with and without the safe switched on.
         Scenario("settings") {
             SettingsPane(settings, Fixtures.About, onBack = {}) {}
         },
@@ -306,13 +296,7 @@ fun scenarios(): List<Scenario> {
     )
 }
 
-/**
- * Renders every screen of the desktop, both themes, both window widths, to PNGs — without a
- * window, a display, a phone, a passphrase typed or a vault on disk.
- *
- * Every pane is drawn from plain values through the same composables the window uses, so
- * nothing can be shown here that the application does not show. Run with `renderUiPreviews`.
- */
+/** Renders every screen to PNGs, in every theme and size, without a window. Run with `renderUiPreviews`. */
 fun main(args: Array<String>) {
     val outDir = File(args.firstOrNull() ?: "build/ui-previews")
     outDir.mkdirs()
@@ -330,7 +314,6 @@ fun main(args: Array<String>) {
     println("previews written to ${outDir.absolutePath}")
 }
 
-/** Draws one scenario into an off-screen image. Shared with the screen tests. */
 fun renderScenario(scenario: Scenario, viewport: Viewport, dark: Boolean): Image =
     renderComposable(viewport, dark, scenario.click) { scenario.content() }
 
@@ -344,15 +327,13 @@ fun renderComposable(viewport: Viewport, dark: Boolean, click: List<String> = em
     ).use { scene ->
         scene.setContent {
             PassManagerDesktopTheme(dark) {
-                // The same background Surface Main.kt paints. Without it the scene renders on
-                // the harness default white and a dark preview lies about the backdrop.
+                // The background Main.kt paints; without it the scene is white in the dark theme too.
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     SheetHost { content() }
                 }
             }
         }
-        // Twice: a sheet is handed to the window's host after the first composition, and a
-        // focus move into it happens after the first frame. The second frame is what a person sees.
+        // More than once: a sheet reaches the window's host after the first composition, and gets the focus after the first frame.
         var now = 1_000_000_000L
         fun draw() = scene.render(now).also { now += 1_000_000_000L }
         draw()
@@ -367,8 +348,7 @@ fun renderComposable(viewport: Viewport, dark: Boolean, click: List<String> = em
     }
 }
 
-// Written with "!" and "-" where the text layout would rather break a line, and runs without
-// any, so that a line cut by the layout instead of by count shows up here.
+// With and without "!" and "-", where the text layout would rather break a line than at a character count.
 private val DrawnSamples = listOf(
     "T)~[Wi/pIiAmvY%4w3vM",
     "/e^]x<*!qqU-!7CsUlHXa9#kLm2Qw",
@@ -376,5 +356,5 @@ private val DrawnSamples = listOf(
     "q8%Lr!-Vx2{Mb^Tn7&Hc(Wd*3Js_Ke9]Pf+Ya4~Gu1>Nz6<Ro@Ql5|Si0=Vm!-Xt",
 )
 
-/** The id of the fixture entry with this title, as the navigation state takes it. */
+/** The id of the entry with this [title]. */
 fun SafeModel.idOf(title: String): String = entries.items.first { it.payload.title == title }.id.value

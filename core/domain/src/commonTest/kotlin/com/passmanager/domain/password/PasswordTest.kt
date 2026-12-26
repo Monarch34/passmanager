@@ -30,8 +30,7 @@ class PasswordGeneratorTest {
 
     @Test
     fun `every selected kind is present when it is required`() {
-        // Short, because that is where the rule is hard to satisfy and where a generator
-        // that merely hoped would fail.
+        // Short, where the rule is hard to satisfy.
         repeat(200) {
             val password = generate(PasswordRecipe(length = 8))
             assertTrue(password.any { it in 'a'..'z' }, password)
@@ -43,7 +42,6 @@ class PasswordGeneratorTest {
 
     @Test
     fun `without the requirement a class may be missing`() {
-        // Proves the requirement is doing something, rather than being satisfied by luck.
         val missing = (1..400).map {
             generate(PasswordRecipe(length = 8, requireEachClass = false))
         }.count { password -> password.none { it in '0'..'9' } }
@@ -66,8 +64,7 @@ class PasswordGeneratorTest {
 
     @Test
     fun `the whole alphabet is reachable`() {
-        // The regression this guards is a selection that never reaches the end of the
-        // alphabet — an off-by-one in the bound, or a rejection limit set one too low.
+        // Guards against an off-by-one in the bound or the rejection limit.
         val seen = (1..400).flatMap { generate(PasswordRecipe(length = 64)).toList() }.toSet()
         val alphabet = PasswordRecipe(length = 64).let { recipe ->
             recipe.alphabetForTest().toSet()
@@ -77,7 +74,6 @@ class PasswordGeneratorTest {
 
     @Test
     fun `a recipe that cannot be satisfied is refused`() {
-        // Four kinds required and three characters to hold them.
         assertFailsWith<IllegalArgumentException> { PasswordRecipe(length = 3) }
         assertFailsWith<IllegalArgumentException> {
             PasswordRecipe(lowercase = false, uppercase = false, digits = false, symbols = false)
@@ -87,7 +83,7 @@ class PasswordGeneratorTest {
 
     @Test
     fun `the advertised bits match the alphabet`() {
-        // 26 lower-case letters, twenty characters: 20 * log2(26) = 94.0
+        // 20 * log2(26) = 94.0
         val lower = PasswordRecipe(
             length = 20, uppercase = false, digits = false, symbols = false,
         )
@@ -107,22 +103,18 @@ class PasswordStrengthTest {
 
     @Test
     fun `a repeated character does not get stronger by being longer`() {
-        // The lie a naive length times log2(alphabet) tells loudest.
         assertTrue(bits("aaaaaaaaaaaaaaaaaaaa") < 12, "${bits("aaaaaaaaaaaaaaaaaaaa")}")
         assertEquals(PasswordStrength.Band.Trivial, PasswordStrength.of("aaaaaaaaaaaaaaaaaaaa").band)
     }
 
     @Test
     fun `a counted sequence is not strong`() {
-        // Measured against what a naive length times log2(alphabet) would have said, because
-        // that is the estimate this model exists to correct — not against a round number.
         for (sequence in listOf("123456789012", "abcdefghijkl", "zyxwvutsrqpo")) {
             val naive = sequence.length * kotlin.math.log2(if (sequence[0].isDigit()) 10.0 else 26.0)
             assertTrue(bits(sequence) < naive / 2, "$sequence scored ${bits(sequence)} of $naive")
             assertEquals(PasswordStrength.Band.Trivial, PasswordStrength.of(sequence).band, sequence)
         }
-        // 123456789012 is two runs, not one: 9 to 0 is not a step of one, so the model
-        // charges for starting again. That is the correct answer and it is still trivial.
+        // Two runs, not one: 9 to 0 is not a step of one.
         assertTrue(bits("123456789012") > bits("123456789"))
     }
 
@@ -130,7 +122,6 @@ class PasswordStrengthTest {
     fun `a run inside a password only discounts the run`() {
         val withRun = bits("Kq7aaaaaaaa#Zt")
         val without = bits("Kq7#Zt")
-        // The eight a's are worth barely more than one character, so the two are close.
         assertTrue(withRun - without < 12, "$withRun vs $without")
         assertTrue(withRun > without, "a run must still cost something")
     }
@@ -154,9 +145,6 @@ class PasswordStrengthTest {
 
     @Test
     fun `a Turkish password is not credited with an alphabet nobody searched`() {
-        // ş, ğ and ı are counted as themselves, not as a pretend Unicode-sized alphabet.
-        // Overstating this would inflate the score for exactly the people whose keyboards
-        // produce these characters.
         val turkish = PasswordStrength.of("şifreğüı")
         assertTrue(turkish.bits < PasswordStrength.of("kQ7#zRtv").bits, "${turkish.bits}")
         assertTrue(turkish.bits > 0)
@@ -164,7 +152,6 @@ class PasswordStrengthTest {
 
     @Test
     fun `one repeated non-ASCII character does not divide by a one character alphabet`() {
-        // log2(1) is zero and would collapse the whole sum to nothing.
         assertTrue(PasswordStrength.of("şşşşşşşş").bits > 0)
     }
 
@@ -182,7 +169,7 @@ class PasswordStrengthTest {
     }
 }
 
-/** Reaches the recipe's alphabet for the coverage test without publishing it. */
+/** A copy of the generator's alphabet, which is internal. */
 private fun PasswordRecipe.alphabetForTest(): String =
     (if (lowercase) "abcdefghijklmnopqrstuvwxyz" else "") +
         (if (uppercase) "ABCDEFGHIJKLMNOPQRSTUVWXYZ" else "") +

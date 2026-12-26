@@ -11,7 +11,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** What is written where the owner chose, when it can't be finished or the window closes on it. */
 class ChosenFilesTest {
 
     private val folder = Files.createTempDirectory("chosen").toFile()

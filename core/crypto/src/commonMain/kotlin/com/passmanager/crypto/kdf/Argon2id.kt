@@ -4,23 +4,13 @@ import com.passmanager.crypto.Secret
 import com.passmanager.crypto.hash.Blake2b
 import com.passmanager.crypto.wipe
 
-/**
- * The cost of turning a passphrase into a key.
- *
- * These are not tuning knobs so much as the entire defence for a vault that an attacker has
- * a copy of. Once the file is stolen, the only thing between the passphrase and the
- * contents is how long one guess takes and how much memory it needs, and both are set here.
- *
- * They are stored per-vault rather than compiled in, because a vault created today has to
- * stay openable after the defaults rise, and because a device too small for the current
- * default has to be able to choose a lower one and record what it chose.
- */
+/** Stored in every vault, so that one stays openable after the defaults rise. */
 public data class Argon2Parameters(
-    /** Memory cost in kibibytes. Rounded down internally to a multiple of `4 * parallelism`. */
+    /** In KiB. Rounded down internally to a multiple of `4 * parallelism`. */
     public val memoryKib: Int,
     /** Passes over the memory. */
     public val iterations: Int,
-    /** Lanes. Computed sequentially here, so this changes the result but not the speed. */
+    /** Lanes. They run one after another here, so more lanes only help an attacker with threads. */
     public val parallelism: Int,
 ) {
     init {
@@ -37,66 +27,24 @@ public data class Argon2Parameters(
         private const val MaxParallelism = (1 shl 24) - 1
 
         /**
-         * RFC 9106 section 4's second recommended option — 64 MiB, three passes — at one
-         * lane.
-         *
-         * The RFC pairs those costs with four lanes. Lanes only buy anything when they run
-         * in parallel, and this implementation is sequential, so four lanes here would cost
-         * a user exactly what one does while letting an attacker with real threads finish
-         * four times sooner. One lane spends the same wall-clock on a defence that an
-         * attacker cannot parallelise away.
-         *
-         * 64 MiB is also chosen against the device rather than the desk: it must succeed on
-         * the smallest phone the app supports, while it is being asked for on the unlock
-         * path with the user waiting.
+         * RFC 9106 §4's second option, but with one lane instead of four. 64 MiB has to fit on the
+         * smallest supported phone during unlock.
          */
         public val Default: Argon2Parameters = Argon2Parameters(memoryKib = 64 * 1024, iterations = 3, parallelism = 1)
 
-        /**
-         * For a file that leaves the device: 128 MiB and four passes.
-         *
-         * [Default] is chosen against the smallest supported phone, on the unlock path, with
-         * the user waiting — and the vault it protects sits behind a lock screen, in an
-         * application's private storage, excluded from backup. None of that follows an
-         * export. An export is a file in a mail account or a cloud drive, where it may sit
-         * for years and where the only thing between it and an attacker who takes a copy is
-         * the passphrase the owner typed into the export sheet.
-         *
-         * So the two files are defended differently on purpose. This is roughly four times
-         * the work of [Default], which is several seconds on a phone — acceptable exactly
-         * once, when a person deliberately chose to make the file, and not acceptable every
-         * time they open the app.
-         */
+        /** Costlier than [Default]: an exported file may lie for years where anyone can copy it. */
         public val Export: Argon2Parameters = Argon2Parameters(memoryKib = 128 * 1024, iterations = 4, parallelism = 1)
     }
 }
 
 /**
- * Argon2id, version 1.3, as specified in RFC 9106.
+ * Argon2id version 1.3 (RFC 9106), written here because no platform offers it.
  *
- * Argon2 is the one piece of cryptography in this module written here rather than taken
- * from the platform, and the reason is simply that no platform provides it: there is no
- * Argon2 in the JCA, none in CommonCrypto, and none in CryptoKit. The alternatives were
- * three different implementations — a JNI library on Android, a pure-Java one on the
- * desktop, vendored C on Apple — that would have to agree byte for byte forever, or one
- * shared implementation that agrees with itself by construction. A vault that a phone
- * writes and a desktop opens makes that agreement load-bearing, so it is worth owning.
- *
- * Writing a key derivation function is a much smaller risk than writing a cipher. Argon2's
- * output is fully determined by the specification and pinned by published test vectors, so
- * a mistake shows up as a failing vector rather than as a weakness; there are no keyed
- * table lookups and no data-dependent branches to leak through a cache; and the addressing
- * that *is* data-dependent is data-dependent by design, exactly as the reference
- * implementation has it.
- *
- * @param password the passphrase. Borrowed, not erased — the caller owns it.
- * @param salt at least 8 bytes, 16 recommended. Unique per vault, and not secret, which is
- *   why it is a plain array.
- * @param pepper RFC 9106's optional secret value K. Held somewhere the vault file is not —
- *   the platform keystore — so that a stolen file alone cannot be attacked offline, because
- *   the attacker is missing an input to the hash rather than merely facing a slow one.
- * @param associatedData optional non-secret data bound into the hash.
- * @return the derived key, which the caller owns and must erase.
+ * @param password borrowed; the caller erases it.
+ * @param salt at least 8 bytes, unique per vault, not secret.
+ * @param pepper RFC 9106's secret value K, kept apart from the vault file so that a stolen file
+ *   alone cannot be guessed at.
+ * @return the derived key, which the caller erases.
  */
 public fun argon2id(
     password: Secret,
@@ -129,16 +77,14 @@ private const val MinSaltSize = 8
 private const val MinTagSize = 4
 private val EmptyBytes = ByteArray(0)
 
-/** 1 KiB, expressed as the 128 64-bit words the compression function works on. */
+/** 1 KiB as 64-bit words. */
 private const val WordsPerBlock = 128
 
-/** Argon2 divides each lane into four segments so that lanes can synchronise between them. */
+/** Segments per lane. */
 private const val SyncPoints = 4
 
-/** Pseudo-random values produced by one address block, for data-independent addressing. */
 private const val AddressesPerBlock = 128
 
-/** The type constant for Argon2id, mixed into the initial hash and the address blocks. */
 private const val TypeArgon2id = 2L
 
 private const val Version13 = 0x13
@@ -149,10 +95,7 @@ private class Argon2(
 ) {
     private val lanes = parameters.parallelism
 
-    /**
-     * The requested memory rounded down to a whole number of segments. RFC 9106 calls this
-     * m'; the *requested* value, not this one, goes into the initial hash.
-     */
+    /** RFC 9106's m': the requested memory rounded down to whole segments. */
     private val blocks = (parameters.memoryKib / (SyncPoints * lanes)) * (SyncPoints * lanes)
     private val segmentLength = blocks / (SyncPoints * lanes)
     private val laneLength = segmentLength * SyncPoints
@@ -160,9 +103,7 @@ private class Argon2(
     private val memory: LongArray
 
     init {
-        // A 64-bit word count that does not fit in an Int would surface as a bare
-        // NegativeArraySizeException from the allocation below, which says nothing about
-        // which parameter was too large.
+        // Checked here because the allocation would fail without naming the parameter.
         val words = blocks.toLong() * WordsPerBlock
         require(words <= Int.MAX_VALUE) {
             "memory ${parameters.memoryKib} KiB exceeds the largest array this can address"
@@ -170,19 +111,15 @@ private class Argon2(
         memory = LongArray(words.toInt())
     }
 
-    /** Scratch for the compression function, reused so that filling a block allocates nothing. */
     private val r = LongArray(WordsPerBlock)
     private val z = LongArray(WordsPerBlock)
 
-    /** Scratch for data-independent addressing. `zero` must stay zero. */
+    /** For data-independent addressing. `zero` must stay zero. */
     private val zero = LongArray(WordsPerBlock)
     private val addressInput = LongArray(WordsPerBlock)
     private val addresses = LongArray(WordsPerBlock)
 
-    /**
-     * Erases every buffer that held password-derived material. The memory array is the
-     * bulk of it, and it stays resident for as long as the process lives otherwise.
-     */
+    /** Everything here held password-derived material. */
     fun erase() {
         memory.fill(0)
         r.fill(0)
@@ -203,9 +140,6 @@ private class Argon2(
 
         for (pass in 0 until parameters.iterations) {
             for (slice in 0 until SyncPoints) {
-                // Lanes are independent within a slice, which is what makes Argon2
-                // parallelisable. Running them in order here produces the same bytes a
-                // threaded implementation would; it just takes as long as all of them.
                 for (lane in 0 until lanes) {
                     fillSegment(pass, slice, lane)
                 }
@@ -227,12 +161,7 @@ private class Argon2(
         return tag
     }
 
-    /**
-     * RFC 9106 section 3.2 step 1: H0, the 64-byte hash binding every parameter and every
-     * input. The memory cost written in here is the value the caller asked for, not the
-     * rounded-down [blocks] — a vault written by an implementation that rounds differently
-     * would otherwise be unopenable by this one.
-     */
+    /** H0 (§3.2). It takes the memory that was asked for, not the rounded-down [blocks]. */
     private fun initialHash(
         password: ByteArray,
         salt: ByteArray,
@@ -251,7 +180,6 @@ private class Argon2(
         .updateLengthPrefixed(associatedData)
         .digest()
 
-    /** The two blocks at the head of every lane, from which all the others are derived. */
     private fun seedFirstBlocks(h0: ByteArray) {
         val input = ByteArray(h0.size + 8)
         h0.copyInto(input)
@@ -274,9 +202,7 @@ private class Argon2(
     }
 
     private fun fillSegment(pass: Int, slice: Int, lane: Int) {
-        // Argon2id is Argon2i for the first half of the first pass and Argon2d thereafter:
-        // data-independent addressing while the memory an attacker could trade away is
-        // still being built, data-dependent once it is.
+        // Argon2id: data-independent addressing for the first half of the first pass, then data-dependent.
         val dataIndependent = pass == 0 && slice < SyncPoints / 2
         if (dataIndependent) {
             addressInput.fill(0)
@@ -289,7 +215,7 @@ private class Argon2(
             addressInput[5] = TypeArgon2id
         }
 
-        // The first two blocks of each lane were seeded, not computed.
+        // The first two blocks of each lane were seeded.
         val start = if (pass == 0 && slice == 0) 2 else 0
         if (start == 2 && dataIndependent) nextAddresses()
 
@@ -297,8 +223,7 @@ private class Argon2(
         var previous = if (current % laneLength == 0) current + laneLength - 1 else current - 1
 
         for (index in start until segmentLength) {
-            // Wrapping into a new lane: the predecessor is the block just written, not the
-            // one at the end of the previous lane.
+            // After a lane's first block the predecessor is that block, not the lane's last one.
             if (current % laneLength == 1) previous = current - 1
 
             val pseudoRandom = if (dataIndependent) {
@@ -308,8 +233,7 @@ private class Argon2(
                 memory[previous * WordsPerBlock]
             }
 
-            // Until the first segment of the first pass is done there is nothing finished
-            // in any other lane to point at.
+            // Nothing in another lane is finished during the first segment.
             val referenceLane = if (pass == 0 && slice == 0) {
                 lane
             } else {
@@ -322,9 +246,7 @@ private class Argon2(
                 destination = current * WordsPerBlock,
                 x = previous * WordsPerBlock,
                 y = (referenceLane * laneLength + referenceIndex) * WordsPerBlock,
-                // Version 1.3 mixes each later pass into what is already there instead of
-                // overwriting it. Version 1.0 overwrote, and that is the difference the
-                // version number in the initial hash records.
+                // Version 1.3 mixes later passes in; version 1.0 overwrote.
                 xorIntoDestination = pass != 0,
             )
             current++
@@ -332,24 +254,14 @@ private class Argon2(
         }
     }
 
-    /**
-     * RFC 9106 section 3.3. Two applications of the compression function to a counter block
-     * yield 128 pseudo-random values, enough for 128 block positions.
-     */
+    /** The next 128 pseudo-random values (§3.3). */
     private fun nextAddresses() {
         addressInput[6]++
         compressArrays(addresses, zero, addressInput)
         compressArrays(addresses, zero, addresses)
     }
 
-    /**
-     * Maps a pseudo-random value onto a block that is finished and therefore legal to
-     * reference, following the reference implementation's `index_alpha`.
-     *
-     * The squaring is not decoration: it biases the choice towards recent blocks, which is
-     * what forces an attacker who discards memory to recompute long chains rather than
-     * short ones.
-     */
+    /** The reference implementation's `index_alpha`: a finished block, more often a recent one. */
     private fun referenceIndex(
         pass: Int,
         slice: Int,
@@ -361,8 +273,7 @@ private class Argon2(
             when {
                 slice == 0 -> index - 1
                 sameLane -> slice * segmentLength + index - 1
-                // A block at the start of a segment cannot use the newest block of another
-                // lane, because that lane may not have written it yet.
+                // Another lane may not have written its newest block yet.
                 else -> slice * segmentLength + if (index == 0) -1 else 0
             }
         } else {
@@ -394,21 +305,17 @@ private class Argon2(
         }
     }
 
-    /**
-     * The same compression function over standalone blocks, for address generation.
-     * `destination` may alias `y`: both inputs are copied into scratch before anything is
-     * written back.
-     */
+    /** [compress] over standalone blocks. `destination` may alias `y`: both are read first. */
     private fun compressArrays(destination: LongArray, x: LongArray, y: LongArray) {
         for (i in 0 until WordsPerBlock) r[i] = x[i] xor y[i]
         permute()
         for (i in 0 until WordsPerBlock) destination[i] = r[i] xor z[i]
     }
 
-    /** Reads scratch `r`, leaves the permuted copy in scratch `z`. */
+    /** Reads `r`, leaves the result in `z`. */
     private fun permute() {
         r.copyInto(z)
-        // Eight rows of sixteen consecutive words, then eight columns of eight word-pairs.
+        // Rows of sixteen words, then columns of eight word pairs.
         for (i in 0 until 8) round(16 * i, stride = 2)
         for (i in 0 until 8) round(2 * i, stride = 16)
     }
@@ -441,11 +348,7 @@ private class Argon2(
         mix(i3, i4, i9, i14)
     }
 
-    /**
-     * BLAKE2b's mixing function with the multiplication Argon2 adds. The extra
-     * `2 * low32(a) * low32(b)` is what makes each step depend on a 64-bit multiply, so
-     * that hardware which is cheap at XOR and shifts gains far less than it otherwise would.
-     */
+    /** BLAKE2b's mixing function plus Argon2's `2 * low32(a) * low32(b)`. */
     private fun mix(a: Int, b: Int, c: Int, d: Int) {
         var va = z[a]
         var vb = z[b]
@@ -468,11 +371,7 @@ private class Argon2(
     }
 }
 
-/**
- * RFC 9106 section 3.3's H', which stretches BLAKE2b past its 64-byte ceiling by chaining
- * digests and keeping the first half of each. Argon2 needs it for 1 KiB blocks and for tags
- * longer than 64 bytes.
- */
+/** H' (§3.3): BLAKE2b past its 64-byte limit, by chaining digests and keeping half of each. */
 private fun variableLengthHash(outputLength: Int, input: ByteArray): ByteArray {
     if (outputLength <= Blake2b.MaxDigestSize) {
         return Blake2b(outputLength).updateLe32(outputLength).update(input).digest()

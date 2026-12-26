@@ -25,25 +25,14 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
- * An open vault: the key, the items, and what it means to change one.
+ * An open vault. It holds the vault key until [lock] destroys it.
  *
- * The vault key is held here for exactly as long as the vault is unlocked, and destroying it
- * is what [lock] means. Holding it is what makes an edit cheap — a save re-seals under the
- * key already in hand rather than deriving it again, so editing an entry costs no Argon2 and
- * the application can never be manoeuvred into asking for the passphrase a second time.
+ * Another session may write the same file, so every change is made to what is on disk, with both
+ * locks held (ADR-0006).
  *
- * Everything here is shared. Android and iOS differ only in where the bytes are kept, which
- * is [VaultFileStore]'s business.
- *
- * Another session may write the same file: a second window, a second process, or a session
- * left open on an old copy. Every change is therefore replayed against what is on disk while
- * both locks are held (ADR-0006), and the in-memory list afterwards is what is on disk.
- *
- * What is on disk never goes back (ADR-0014 §2). Every write numbers the body one past the
- * one it read; a file with a lower number than this session has seen is an older copy put
- * back, and the session locks rather than write over it ([VaultRolledBack]). Without that, a
- * copy from before a passphrase change would open with the key in hand, and the next save
- * would seal every new item under the old passphrase.
+ * Every write numbers the body one past the one it read. A file with a lower number than this
+ * session has seen is an older copy put back, and the session locks ([VaultRolledBack]): saving over
+ * it could seal new items under an old passphrase (ADR-0014 §2).
  */
 @OptIn(ExperimentalEncodingApi::class)
 public class VaultSession internal constructor(
@@ -53,9 +42,9 @@ public class VaultSession internal constructor(
     private var contents: VaultContents,
     /** SHA-256 of the bytes this session last read or wrote; a mismatch means someone else wrote. */
     private var seen: ByteArray,
-    /** Where this device remembers the highest generation it opened; null on iOS until F7. */
+    /** Null when the application keeps no such record. */
     private val freshness: FreshnessRecord? = null,
-    /** Puts the copy this session was opened from in the place of the vault's file; null when that file opened. */
+    /** Puts the copy this session was opened from in the main file's place; null when that opened. */
     private var repair: (() -> Unit)? = null,
 ) {
 
@@ -64,26 +53,26 @@ public class VaultSession internal constructor(
 
     private val guard = newThreadLock()
 
-    /** This vault's name in [freshness]: [Vault.idOf] its key. */
     internal val vaultId: String = Vault.idOf(vaultKey)
 
-    /** The highest generation this session has read or written. The file never goes below it. */
+    /** The highest generation read or written here. */
     private var highest: Long = contents.generation
 
-    /** The generation of the file this session was opened on. */
     internal val generationOnOpen: Long = contents.generation
 
     /**
-     * False when the owner chose to open an older copy (ADR-0014 §4): the attachments of the
-     * items it lacks are not orphans of this copy's making, and are not swept. Nor in a session
-     * opened from the second copy, which can be one save behind.
+     * False for an older copy (ADR-0014 §4) and for the second copy, which can be one save behind: an item
+     * they call deleted may have come back since.
      */
     private var sweeps: Boolean = repair == null
 
     /**
-     * Whose each attachment is, by its identifier, once its header has been read. The answer is
-     * sealed in the file and an identifier is never given to another one, so it cannot go stale.
+     * What [lock] erases besides [contents]: what was replaced or deleted, and what could not be saved. Not
+     * sooner: a screen may still draw it, or try again.
      */
+    private val leftBehind = ArrayList<VaultItem>()
+
+    /** The item of each attachment whose header has been read. It never changes for an id. */
     private val owners = HashMap<String, ItemId>()
 
     @Volatile
@@ -92,18 +81,9 @@ public class VaultSession internal constructor(
 
     public val items: List<VaultItem> get() = guard.withLock { contents.items }
 
-    /**
-     * What this vault knows has been deleted, and when.
-     *
-     * An identifier and a time, never a title or a category: a record naming what was deleted
-     * would outlive the item it names, which is the opposite of deleting it.
-     */
     public val deletions: List<VaultBody.Deletion> get() = guard.withLock { contents.deletions }
 
-    /**
-     * Reloads when another session has written the file since this one last looked, and says
-     * whether it did.
-     */
+    /** Reloads if another session has written the file; returns whether it did. */
     public fun refresh(): Boolean = guard.withLock {
         requireOpen()
         if (repair != null) return false
@@ -111,72 +91,51 @@ public class VaultSession internal constructor(
         val bytes = store.read()
         val hash = sha256(bytes)
         if (hash.contentEquals(seen)) return false
-        contents = notOlder(openFromDisk(bytes))
+        replaceContents(openFromDisk(bytes))
         seen = hash
         true
     }
 
-    /**
-     * Inserts or replaces by identity, then writes the whole vault.
-     *
-     * There is no partial write. The container is one sealed document, so changing one entry
-     * and changing all of them cost the same, and a save that only rewrote part of it would
-     * be a second code path producing files the reader has never seen.
-     */
-    public fun save(item: VaultItem): Unit = save { listOf(item) }
+    /** Inserts or replaces by id. */
+    public fun save(item: VaultItem) {
+        eraseWithLock(listOf(item))
+        save { listOf(item) }
+    }
+
+    /** For entries that may never get into the vault: [lock] erases their secrets too, or this does if it came first. */
+    public fun eraseWithLock(items: List<VaultItem>): Unit = guard.withLock {
+        if (isLocked) items.forEach(::erase) else leftBehind += items
+    }
+
+    private fun erase(item: VaultItem) = item.payload.secretFields().forEach { it.destroy() }
 
     /**
-     * The same for what is in more than one entry: [change] is given the entries as they are on
-     * disk and answers those to insert or replace. All of them are written, or none.
+     * [change] gets the entries as they are on disk and returns those to insert or replace. All of
+     * them are written, or none.
      */
     public fun save(change: (List<VaultItem>) -> List<VaultItem>): Unit = exclusive { sealed ->
-        val saved = change(contents.items).associateBy { it.id }
+        val saved = change(contents.items).also(::eraseWithLock).associateBy { it.id }
         val known = contents.items.mapTo(HashSet()) { it.id }
         val updated = contents.items.map { saved[it.id] ?: it } + saved.values.filter { it.id !in known }
-        // An item that exists is not a deleted item. Only an import can bring an identifier
-        // back from the dead, and when it does, the tombstone has to go with it or the next
-        // merge would remove what was just restored.
+        // An import can bring a deleted id back; its tombstone must go, or the next merge removes it.
         persist(sealed, updated, contents.deletions.filterNot { it.id in saved })
     }
 
-    /**
-     * Removes an item and records that it was removed.
-     *
-     * The tombstone is the whole reason this takes a clock. Deleting an item destroys the
-     * fact that it ever existed, so the only moment the deletion can be written down is this
-     * one — and without it, importing any file taken before the deletion brings the item
-     * back. The container has carried a place for these since the first version precisely so
-     * that the 2.0 era would be covered retroactively once anything merges.
-     *
-     * [now] is passed in rather than read here for the same reason every other time in this
-     * module is: common Kotlin has no clock, and a vault's timestamps are the platform's to
-     * supply.
-     */
+    /** Also records the deletion at [now]: otherwise importing an older file brings the item back. */
     public fun delete(id: ItemId, now: Long): Unit = exclusive { sealed ->
         val doomed = attachments(id)
-        // The vault first, the attachments second. A crash between the two leaves files
-        // nothing points at, which the next unlock sweeps up; the other order would delete
-        // an attachment and then fail to remove the item that still claims it.
+        // The vault first: a crash in between leaves orphans for the next sweep. The other order could
+        // lose the attachments of an item that is still there.
         persist(
             sealed,
             contents.items.filterNot { it.id == id },
-            // At most one tombstone per identifier. Deleting, importing the item back, and
-            // deleting it again must not leave two.
+            // At most one tombstone per id.
             contents.deletions.filterNot { it.id == id } + VaultBody.Deletion(id, now),
         )
         for (attachment in doomed) blobs.delete(attachment.id)
     }
 
-    /**
-     * Full-text search across everything an item holds, secrets included, with the single
-     * exception named in `SearchText`: a card's security code is three digits and would match
-     * a substring of most card and account numbers in the vault.
-     *
-     * This is not a feature bolted on top of the one-document design; it is what falls out
-     * of it. The whole vault is already decrypted, so searching a password or a line of
-     * notes costs nothing extra — and it fixes a real version 1 defect, where an entry could
-     * not be found by its username because only the title and address were matched.
-     */
+    /** Every field but a card's security code, which would match inside most card numbers. */
     public fun search(query: String): List<VaultItem> = guard.withLock {
         requireOpen()
         val needle = query.trim().foldForSearch()
@@ -184,17 +143,7 @@ public class VaultSession internal constructor(
         contents.items.filter { it.matchesSearch(needle) }
     }
 
-    // -- Attachments ---------------------------------------------------------
-
-    /**
-     * The attachments belonging to an item.
-     *
-     * Every attachment names its item rather than the item listing its attachments: an
-     * attachment cannot be orphaned by an edit to the item it belongs to, because the item does
-     * not know about it. The price is that only the attachments themselves say whose they are.
-     * It is paid once in a session, by the sweep at unlock, and remembered ([owners]); after
-     * that only this item's own headers are read (R-ATTACH-09).
-     */
+    /** Only an attachment says whose it is; that is remembered in [owners] (R-ATTACH-09). */
     public fun attachments(itemId: ItemId): List<Attachment> = guard.withLock {
         requireOpen()
         blobs.list().mapNotNull { id ->
@@ -202,13 +151,7 @@ public class VaultSession internal constructor(
         }.sortedBy { it.createdAt }
     }
 
-    /**
-     * Seals [content] as a new attachment on [itemId].
-     *
-     * The vault itself is not touched. Attaching a file to an entry rewrites no passwords
-     * and cannot corrupt the vault, which is the whole reason attachments are their own
-     * files.
-     */
+    /** Does not write the vault. A [thumbnail] over [MaxThumbnailSize] is dropped. */
     public fun attach(
         itemId: ItemId,
         filename: String,
@@ -217,8 +160,7 @@ public class VaultSession internal constructor(
         createdAt: Long,
         thumbnail: ByteArray? = null,
     ): Attachment = exclusive {
-        // Checked against the file, not this session's copy: the item may have been deleted
-        // in another window since this one last looked.
+        // Checked against the disk: another window may have deleted the item.
         require(contents.items.any { it.id == itemId }) { "no such item" }
         require(content.size <= PmBlob.MaxContentSize) {
             "an attachment is " + content.size + " bytes; the limit is " + PmBlob.MaxContentSize
@@ -234,10 +176,6 @@ public class VaultSession internal constructor(
             mimeType = mimeType,
             size = content.size.toLong(),
             createdAt = createdAt,
-            // Encoded here rather than by each application, so that both reach the same
-            // bytes and neither has to know that the header is JSON. The size bound is the
-            // point: a listing reads every attachment's header, so a thumbnail nobody
-            // limited would turn opening one item into reading megabytes.
             thumbnail = thumbnail
                 ?.takeIf { it.isNotEmpty() && it.size <= MaxThumbnailSize }
                 ?.let { Base64.encode(it) },
@@ -246,7 +184,7 @@ public class VaultSession internal constructor(
         header.toAttachment(id.hex)
     }
 
-    /** Decrypts an attachment. The caller owns the result and must destroy it. */
+    /** The caller owns the result and must destroy it. */
     public fun openAttachment(id: String): Secret? = guard.withLock {
         requireOpen()
         val bytes = recordOf(id) ?: return null
@@ -258,81 +196,73 @@ public class VaultSession internal constructor(
     }
 
     /**
-     * Removes attachments whose item no longer exists.
-     *
-     * Deleting an item rewrites the vault first and unlinks its attachments second, so a
-     * crash in between leaves files nobody points at. That order is deliberate — the reverse
-     * would lose an attachment the user still owns — and this is the other half of it: inert
-     * leftovers are swept up on the next unlock, never during one.
-     *
-     * Only under both locks and against the items on disk: a session that has not yet seen
-     * an item another one just added would otherwise take its attachments for orphans.
+     * Removes the attachments of deleted items. Those of an item the vault has never heard of stay: it may
+     * be an older copy, and the newer file may come back (R-VAULT-16).
      */
     public fun sweepOrphanedAttachments(): Unit = exclusive { sweepUnderLock() }
+
+    /**
+     * How many attachments no entry can show, because their own details do not open: they are damaged,
+     * or of another vault. One the disk did not give is not counted: it may be whole.
+     */
+    public fun unreadableAttachments(): Int = blobs.list().count { id ->
+        // One attachment per turn of the lock: locking must not wait for all of them.
+        guard.withLock {
+            requireOpen()
+            isUnreadable(id)
+        }
+    }
+
+    /** Returns how many are still there, because the disk did not let go of them. */
+    public fun removeUnreadableAttachments(): Int = exclusive {
+        val unreadable = blobs.list().filter(::isUnreadable)
+        unreadable.forEach(blobs::delete)
+        unreadable.intersect(blobs.list().toSet()).size
+    }
+
+    private fun isUnreadable(id: String): Boolean =
+        prefixOf(id)?.let { PmBlob.readHeader(vaultKey, it) == null } ?: false
 
     private fun sweepUnderLock() {
         blobs.sweepUnfinished()
         if (!sweeps) return
-        val live = contents.items.map { it.id }.toHashSet()
-        for (id in blobs.list()) {
-            val owner = ownerOf(id) ?: continue
-            if (owner !in live) blobs.delete(id)
-        }
+        val gone = contents.deletions.mapTo(HashSet()) { it.id } - contents.items.mapTo(HashSet()) { it.id }
+        for (id in blobs.list()) if (ownerOf(id) in gone) blobs.delete(id)
     }
 
     private fun ownerOf(id: String): ItemId? =
         owners[id] ?: headerOf(id)?.itemId?.also { owners[id] = it }
 
-    /** Reads only as much of an attachment as its details need. */
-    private fun headerOf(id: String): BlobHeader? {
-        val prefix = runCatching { blobs.readPrefix(id, PmBlob.HeaderPrefixSize) }.getOrNull()
-            ?: return null
-        return PmBlob.readHeader(vaultKey, prefix)
-    }
+    private fun headerOf(id: String): BlobHeader? = prefixOf(id)?.let { PmBlob.readHeader(vaultKey, it) }
 
-    /** An attachment's whole file, sealed; null when the disk will not give it back. */
+    /** Null when it cannot be read. */
+    private fun prefixOf(id: String): ByteArray? =
+        runCatching { blobs.readPrefix(id, PmBlob.HeaderPrefixSize) }.getOrNull()
+
+    /** The whole file, sealed; null when it cannot be read. */
     private fun recordOf(id: String): ByteArray? = runCatching { blobs.read(id) }.getOrNull()
 
     /**
-     * Which of [ids] this device holds whole. A damaged one does not count as held, so an import
-     * puts a whole copy in its place (R-IMPORT-05).
+     * A damaged attachment does not count as held, so that an import replaces it (R-IMPORT-05).
      *
-     * A session locked meanwhile holds none, and says so rather than throwing: this runs after a
-     * derivation the owner may have locked the vault during, and applying refuses anyway.
+     * Empty once the session is locked, not an exception: applying the import refuses then anyway.
      */
     internal fun heldWhole(ids: List<String>): Set<String> = ids.filterTo(HashSet()) { id ->
         guard.withLock { !isLocked && recordOf(id)?.let { ownerIfWhole(vaultKey, it) } != null }
     }
 
-    // -- Leaving the device, and coming back ---------------------------------
-
     /**
-     * The whole vault as one file, sealed under [passphrase] and nothing else.
+     * The whole vault as one file under [passphrase], sealed with a key drawn for this file alone.
      *
-     * The key inside is drawn for this file alone. Nothing about the export can open the
-     * vault it came from, and nothing about the vault can open the export — which is the
-     * point: an export is a snapshot, not a spare key, so losing one costs what was in it
-     * and no more.
+     * It goes to [out] a piece at a time, since a vault's scans can be larger than memory. When this
+     * throws, what [out] was given is not a backup.
      *
-     * Attachments travel with it. Each is moved by rewrapping sixty bytes rather than by
-     * re-encrypting it, so an export of a vault full of scans costs one AES block per scan
-     * plus the copy.
+     * The items and the list of attachments are taken under the vault's locks; the derivation runs
+     * holding neither. [passphrase] is held to [PassphrasePolicy.MinLength] (ADR-0012). [maxBytes] is
+     * what a restore accepts (R-EXPORT-03).
      *
-     * Each is opened first, to see that it is whole. One that is not stays out and is counted in
-     * what this returns: the file's manifest names what it does carry, so nothing later could
-     * tell that anything is missing.
-     *
-     * The file goes to [out] a piece at a time and is never in memory whole: a vault's scans can
-     * be larger than the phone's heap. When this throws, what [out] was given is not a backup.
-     *
-     * The snapshot — the items, and which attachments there are — is taken under the vault's
-     * locks, so it is what is on disk; the export key's derivation runs after, holding neither.
-     *
-     * [passphrase] is chosen here, so it is held to [PassphrasePolicy.MinLength] (ADR-0012).
-     * [maxBytes] is what a restore accepts: a backup past it could never be put back (R-EXPORT-03).
-     *
-     * @return how many attachments the file does not carry because they are damaged on this
-     *   device. The owner is told that number (R-EXPORT-01).
+     * @return how many attachments were left out because they are damaged on this device. The owner must
+     *   be told: nothing in the file shows it (R-EXPORT-01).
      */
     @Throws(PassphraseTooShort::class, BackupTooLarge::class, AttachmentDeleted::class, IllegalStateException::class)
     public fun export(
@@ -344,12 +274,14 @@ public class VaultSession internal constructor(
         requireOpen()
         PassphrasePolicy.require(passphrase)
         val (snapshot, ids) = try {
-            exclusive { contents to blobs.list() }
+            exclusive { contents to toExport() }
         } catch (e: Exception) {
-            // The vault's file cannot be repaired: a backup is what the owner needs now, and what
-            // was opened from the copy is all there is.
+            // The vault's file cannot be repaired: back up what was opened from the copy.
             if (repair == null || isLocked) throw e
-            contents to blobs.list()
+            guard.withLock {
+                requireOpen()
+                contents to toExport()
+            }
         }
 
         var size = 0L
@@ -359,13 +291,12 @@ public class VaultSession internal constructor(
         }
         var leftOut = 0
         PmVault.export(
-            // An export is its own file with its own key: no generation (ADR-0014 §1).
+            // An export has its own key, and no generation (ADR-0014 §1).
             snapshot.withGeneration(0),
             passphrase,
             parameters,
             carried = {
-                // The lock is taken once an attachment, not once for all of them: each is
-                // decrypted here, and locking the vault must not wait for the whole backup.
+                // One attachment per turn of the lock: locking must not wait for the whole backup.
                 val whole = ids.filter { id ->
                     val record = guard.withLock {
                         requireOpen()
@@ -395,7 +326,13 @@ public class VaultSession internal constructor(
         return leftOut
     }
 
-    /** The same, as one array, for an application that keeps the whole file in memory. */
+    /** Not those of an entry this vault does not have: the owner could not see what fills the backup. */
+    private fun toExport(): List<String> {
+        val here = contents.items.mapTo(HashSet()) { it.id }
+        return blobs.list().filter { id -> ownerOf(id).let { it == null || it in here } }
+    }
+
+    /** The same, held in memory whole. */
     @Throws(PassphraseTooShort::class, BackupTooLarge::class, AttachmentDeleted::class, IllegalStateException::class)
     public fun export(
         passphrase: Secret,
@@ -413,23 +350,15 @@ public class VaultSession internal constructor(
     }
 
     /**
-     * Replaces the passphrase, keeping every other way in.
+     * Replaces the passphrase; the vault key stays, so every other way in keeps working. Returns false,
+     * and changes nothing, when [current] does not open the vault.
      *
-     * [current] is required even though the vault is already open, and that is the point: an
-     * unlocked phone left on a desk must not be enough to lock its owner out of their own
-     * vault. Verifying it costs a full derivation, which is the same cost as an unlock and is
-     * worth paying once.
+     * [current] is asked for even though the vault is open: an unlocked phone left on a desk must not be
+     * enough to lock its owner out.
      *
-     * The vault key does not change, so a copy held behind a biometric gate still opens the
-     * vault afterwards and does not have to be registered again. Returns false when [current]
-     * does not open this vault, and changes nothing in that case.
-     *
-     * Both derivations run holding no lock. The items are sealed afterwards, under both
-     * locks, from what is on disk then — so an item another window saved during the seconds
-     * of derivation is in the re-sealed vault (ADR-0006 §2).
-     *
-     * [next] is held to [PassphrasePolicy.MinLength] before anything is derived; [current] is
-     * not, because a vault made under an earlier floor must still be able to leave it (ADR-0012).
+     * Both derivations run without a lock; what is on disk afterwards is then sealed under both
+     * (ADR-0006 §2). Only [next] is held to [PassphrasePolicy.MinLength]: an older vault may have a
+     * shorter one (ADR-0012).
      */
     @Throws(PassphraseTooShort::class)
     public fun changePassphrase(
@@ -439,15 +368,17 @@ public class VaultSession internal constructor(
     ): Boolean {
         requireOpen()
         PassphrasePolicy.require(next)
-        // The passphrase is tried on the file, which has to be the vault for that.
+        // The passphrase is tried on the file, so a damaged one is repaired first.
         if (repair != null) exclusive { }
         val sealed = PmVault.parse(store.read()) as? VaultParse.Sealed
             ?: error("the vault on disk is no longer readable")
         when (val opened = sealed.openWithPassphrase(current)) {
             VaultOpen.Unopenable -> return false
-            // Opening yields a second copy of the key this session already holds. It is not
-            // needed and must not be kept.
-            is VaultOpen.Opened -> opened.vaultKey.destroy()
+            // A second copy of the key and the entries this session already holds.
+            is VaultOpen.Opened -> {
+                opened.vaultKey.destroy()
+                opened.contents.items.forEach(::erase)
+            }
         }
         val prepared = PmVault.deriveRekey(next, parameters)
         try {
@@ -458,21 +389,15 @@ public class VaultSession internal constructor(
         return true
     }
 
-    /**
-     * Reads a file and says what importing it would do, without doing any of it.
-     *
-     * [now] is the clock the file's timestamps are clamped against. A file cannot be trusted
-     * about when its own contents were written, and one claiming next century would otherwise
-     * win every comparison it ever took part in.
-     */
+    /** Says what importing [file] would do, and does none of it. Its times are clamped to [now]. */
     public fun read(file: ByteArray, passphrase: Secret, now: Long): ImportRead {
         requireOpen()
         return Transfer.read(this, PmVault.parse(file), passphrase, now, consented = null)
     }
 
     /**
-     * The same, for a file that is not in memory: at most one of its attachments is at a time.
-     * [source] is read again when the import is applied, and must stay readable until then.
+     * For a file on disk: at most one of its attachments is in memory at a time. [source] is read again
+     * when the import is applied, and must stay readable until then.
      */
     public fun read(source: VaultSource, passphrase: Secret, now: Long): ImportRead {
         requireOpen()
@@ -488,31 +413,20 @@ public class VaultSession internal constructor(
     internal fun contentsForMerge(): VaultContents = guard.withLock { contents }
 
     /**
-     * Merges [file] into the vault as it is on disk now, writes it, then moves in the
-     * attachments that came with the file.
+     * Merges again rather than using the preview: another session may have saved since.
      *
-     * The merge is worked out again here rather than taken from the preview: another session
-     * may have saved since the preview was shown, and a merge computed before that save would
-     * write over it.
-     *
-     * The vault first, exactly as [delete] does it and for the same reason: a crash between
-     * the two leaves attachments nothing points at, which the next unlock sweeps up. The
-     * other order would leave the vault claiming attachments that are not there.
-     *
-     * Moving an attachment in needs this vault's key only for the few bytes that wrap its own,
-     * so those are made first, all of them. The files themselves, gigabytes at most, are then
-     * written with the vault free to be locked, and changed: neither waits for them, and neither
-     * stops them (R-IMPORT-08). [afterEntries] runs between the two.
+     * The vault is written first: a crash then leaves orphans for the next sweep, not items without
+     * their attachments. The wrapped keys are made under the lock, all of them, and the files are
+     * written after it, so that locking or changing the vault does not wait for gigabytes (R-IMPORT-08).
+     * [afterEntries] runs between the two.
      */
     internal fun applyImport(file: OpenedFile, afterEntries: () -> Unit) {
         val (salt, moving) = exclusive { sealed ->
             val merged = Merge.of(contents, file.contents, file.now)
-            // What was whole at the preview and is still there. Opening them all again here would
-            // make drawing and locking wait for it.
+            // What was whole at the preview and is still there; opening them all again would hold the lock.
             val incoming = Transfer.incoming(file, file.held intersect blobs.list().toSet(), merged)
             persistContents(sealed, merged.contents)
-            // An import brings tombstones with it, and one of them may name an item this device
-            // still had. Its attachments are now orphans.
+            // An imported tombstone may have removed an item whose attachments are now orphans.
             sweepUnderLock()
             sealed.descriptor.salt to incoming.mapNotNull { attachment ->
                 PmBlob.rewrap(file.key, vaultKey, attachment.record.readPrefix())?.let { attachment to it }
@@ -521,8 +435,7 @@ public class VaultSession internal constructor(
         afterEntries()
         var sincePause = TimeSource.Monotonic.markNow()
         for ((attachment, prefix) in moving) {
-            // Whoever waits for the file looks for it only now and then, and would hardly ever
-            // find it free between two attachments.
+            // A waiter polls for the file, and would hardly ever find it free between two attachments.
             if (sincePause.elapsedNow() > LongestTurn) {
                 pauseThread(PauseMillis)
                 sincePause = TimeSource.Monotonic.markNow()
@@ -531,15 +444,14 @@ public class VaultSession internal constructor(
             prefix.copyInto(record)
             try {
                 fileLocked {
-                    // Every vault has a salt of its own, and one made in this one's place could not
-                    // open what is wrapped for it. A new passphrase draws a new salt too: then the
-                    // rest of the attachments wait for the backup to be restored again.
+                    // Another salt means another vault, or a new passphrase. The first could not open what is
+                    // wrapped here; after the second, the backup has to be restored again for the rest.
                     val here = PmVault.parse(store.read()) as? VaultParse.Sealed
                     check(here?.descriptor?.salt.contentEquals(salt)) { "the vault was replaced while the backup was restored" }
                     blobs.write(attachment.id, record)
                 }
             } catch (busy: VaultBusy) {
-                // Which says that nothing was written. By now something was.
+                // VaultBusy promises that nothing was written. By now something was.
                 throw IllegalStateException("the vault was busy before every attachment was in", busy)
             }
         }
@@ -554,56 +466,39 @@ public class VaultSession internal constructor(
                 for (attachment in restored) if (attachment.itemId !in live) blobs.delete(attachment.id)
             }
         } catch (replaced: VaultReplaced) {
-            // This session is locked for it, and the application has to hear why.
+            // The session is locked for it, and the application has to hear why.
             throw replaced
         } catch (_: IllegalStateException) {
             // Locked meanwhile, or busy: the next unlock sweeps them up.
         }
     }
 
-    /**
-     * Hands the vault key to a second unlock path so it can be stored behind a keystore or
-     * a biometric gate.
-     *
-     * This is the only way out of the session for the key, and it is scoped rather than
-     * returned: whatever registers a new way in gets the key for the length of a call and
-     * cannot keep it. Adding an unlock path is exactly what the two-key model is for, so
-     * refusing to expose the key at all would not make the design safer, only make the
-     * second path impossible.
-     */
+    /** For registering another way in. The key is lent for the call: [block] must not keep it. */
     public fun <R> useVaultKey(block: (Secret) -> R): R = guard.withLock {
         requireOpen()
         block(vaultKey)
     }
 
     /**
-     * Destroys the key. The session is spent afterwards and every method throws.
+     * Destroys the key; the session cannot be used afterwards.
      *
-     * Waits for a change in progress: destroying the key while a save seals with it would
-     * write a vault sealed under a half-wiped key. A commit is short and holds no Argon2, and
-     * a passphrase change or export still deriving finds the session locked when it reaches
-     * its commit, and writes nothing (ADR-0006 §3).
+     * Waits for a change in progress, which would otherwise seal with a half-wiped key. A passphrase
+     * change or export still deriving finds the session locked and commits nothing (ADR-0006 §3).
      */
     public fun lock(): Unit = guard.withLock {
         if (!isLocked) {
             vaultKey.destroy()
-            // Every secret field the session holds, erased (ADR-0013 §3). A holder that kept
-            // an item past the lock finds its secrets destroyed, not readable; the holders
-            // drop their lists on the `locked` event, before this runs.
-            for (item in contents.items) for (field in item.payload.secretFields()) field.destroy()
+            // An item kept past the lock has destroyed secrets, not readable ones (ADR-0013 §3).
+            contents.items.forEach(::erase)
+            leftBehind.forEach(::erase)
+            leftBehind.clear()
             contents = VaultContents()
             owners.clear()
             isLocked = true
         }
     }
 
-    /**
-     * Runs a change under both locks, against the vault as it is on disk.
-     *
-     * The in-process lock first, then the file's. With both held nobody else can write, so
-     * the file is read once, this session catches up with it if someone else wrote, and
-     * [block] changes the contents that are on disk now — never an older copy of them.
-     */
+    /** Runs [block] under both locks, the in-process one first, with [contents] as they are on disk. */
     private inline fun <R> exclusive(block: (VaultParse.Sealed) -> R): R = guard.withLock {
         requireOpen()
         fileLocked {
@@ -624,50 +519,44 @@ public class VaultSession internal constructor(
         }
     }
 
-    /** The file has to be the vault again before anything reads it. Only under the file's lock. */
+    /** Call under the file's lock, before anything reads the file. */
     private fun mend() {
         repair?.invoke()
         repair = null
     }
 
-    /** Reads the file and, when another session wrote it, reloads the contents from it. */
     private fun catchUp(): VaultParse.Sealed {
         val bytes = store.read()
         val sealed = PmVault.parse(bytes) as? VaultParse.Sealed
             ?: error("the vault on disk is no longer readable")
         val hash = sha256(bytes)
         if (!hash.contentEquals(seen)) {
-            contents = notOlder(openSealed(sealed))
+            replaceContents(openSealed(sealed))
             seen = hash
         }
         return sealed
     }
 
-    /**
-     * [next], read from disk, unless it is older than what this session has seen: then the
-     * session locks and changes nothing (ADR-0014 §2).
-     */
-    private fun notOlder(next: VaultContents): VaultContents {
+    /** Locks the session and throws if [next] is older than what it has seen (ADR-0014 §2). */
+    private fun replaceContents(next: VaultContents) {
         if (next.generation < highest) {
+            next.items.forEach(::erase)
             lock()
             throw VaultRolledBack()
         }
         highest = next.generation
         remember()
-        return next
+        leftBehind += contents.items
+        contents = next
     }
 
-    /**
-     * Tells the device's record what this session has seen. Best effort: the vault is already
-     * written when this runs, and failing the save over a record that could not be updated
-     * would report a change as lost that was kept.
-     */
+    /** Runs after the write, so it must never fail the save. */
     internal fun remember() {
         val record = freshness ?: return
         record.record(vaultId, highest)
     }
 
-    /** The owner chose this older copy (ADR-0014 §3): remember it, and sweep nothing. */
+    /** The owner chose this older copy (ADR-0014 §3). */
     internal fun openAsOlderCopy(): Unit = guard.withLock {
         requireOpen()
         sweeps = false
@@ -688,11 +577,7 @@ public class VaultSession internal constructor(
         PmVault.parse(bytes) as? VaultParse.Sealed ?: error("the vault on disk is no longer readable"),
     )
 
-    /**
-     * The key never changes for a vault, so a body another session sealed always opens with
-     * the key in hand. One that does not is a different vault; this session must not write
-     * its items over it, and locks.
-     */
+    /** A vault's key never changes, so a body it does not open is another vault, not to be written over. */
     private fun openSealed(sealed: VaultParse.Sealed): VaultContents =
         sealed.openWithVaultKey(vaultKey) ?: run {
             lock()
@@ -703,25 +588,20 @@ public class VaultSession internal constructor(
         sealed: VaultParse.Sealed,
         updated: List<VaultItem>,
         deletions: List<VaultBody.Deletion> = contents.deletions,
-        // `with`, not a fresh VaultContents: the members a newer writer added and this
-        // version does not understand have to survive an edit made here, or saving on an
-        // older client silently destroys them.
+        // `with`, not a fresh VaultContents: a newer writer's members have to survive.
     ) = persistContents(sealed, contents.with(updated, deletions))
 
     private fun persistContents(sealed: VaultParse.Sealed, next: VaultContents) {
-        // Reusing the descriptor and the slots keeps the salt, the cost and every unlock
-        // path exactly as they were: a save is not the moment to re-derive anything.
         commit(next) { PmVault.write(sealed.descriptor, sealed.slots, it, vaultKey) }
     }
 
-    /**
-     * Numbers [next] one past what is on disk, seals it with [seal], writes it, and remembers
-     * it as what is on disk. Only under [exclusive], after which [contents] is what is on disk.
-     */
+    /** Only under [exclusive]: [contents] has to be what is on disk. */
     private inline fun commit(next: VaultContents, seal: (VaultContents) -> ByteArray) {
         val written = next.withGeneration(contents.generation + 1)
         val bytes = seal(written)
         store.write(bytes)
+        val kept = written.items.associateBy { it.id }
+        leftBehind += contents.items.filter { kept[it.id] !== it }
         contents = written
         seen = sha256(bytes)
         highest = written.generation
@@ -733,64 +613,41 @@ public class VaultSession internal constructor(
     }
 
     public companion object {
-        /**
-         * Eight. A cap, not a judgement about how many scans an account needs: it bounds
-         * what opening one item can cost, and an item with hundreds of attachments is a
-         * folder wearing a password entry's clothes.
-         */
+        /** Bounds what opening one item costs. */
         public const val MaxAttachmentsPerItem: Int = 8
 
-        /**
-         * Eight kilobytes of image, before encoding.
-         *
-         * Listing an item's attachments reads each one's header, so this multiplied by
-         * [MaxAttachmentsPerItem] is what opening an entry costs. A thumbnail larger than
-         * this is dropped rather than refused: it is a nicety, and losing it must never be
-         * the reason a scan cannot be attached.
-         */
+        /** In bytes, before encoding. Every attachment's header is read to list an item. */
         public const val MaxThumbnailSize: Int = 8 * 1024
 
-        /**
-         * How long a change waits for another writer before it fails visibly (ADR-0006). A
-         * commit holds the file lock for milliseconds; ten seconds of it is a stuck process.
-         */
+        /** A commit holds the file lock for milliseconds; ten seconds of it is a stuck process. */
         public const val LockTimeoutMillis: Long = 10_000
 
         /** How long a restore keeps the file to itself, and how long it then leaves it to others. */
         private val LongestTurn = 250.milliseconds
         private const val PauseMillis = 25L
 
-        /**
-         * The largest file an import reads, and so the largest an export writes: 2000 MiB
-         * (ADR-0010 §4, R-IMPORT-02, R-EXPORT-03). Neither holds more than one attachment in
-         * memory; what bounds the file is that an offset in it is an `Int`. That is four
-         * hundred attachments at their maximum.
-         */
+        /** For an export too. An offset in the file is an `Int` (ADR-0010 §4, R-IMPORT-02, R-EXPORT-03). */
         public const val MaxImportBytes: Int = 2000 * 1024 * 1024
     }
 }
 
-/** An export held in memory: the [file] to keep, and what the streamed one returns. */
 public class ExportedVault(public val file: ByteArray, public val attachmentsLeftOut: Int)
 
-/** The vault's attachments make a backup larger than a restore accepts (R-EXPORT-03). There is no backup. */
+/** A restore would not accept the backup (R-EXPORT-03). There is no backup. */
 public class BackupTooLarge : IllegalStateException("the vault is too large for one backup")
 
-/** An attachment was deleted while a backup that names it was being made. There is no backup; the next one is without it. */
+/** Deleted while a backup that names it was being made. There is no backup. */
 public class AttachmentDeleted : IllegalStateException("an attachment was deleted while the backup was made")
 
-/** Another window or process held the vault for longer than [VaultSession.LockTimeoutMillis]. Nothing was changed. */
+/** Held for longer than [VaultSession.LockTimeoutMillis]. Nothing was changed. */
 public class VaultBusy : IllegalStateException("the vault is busy in another window")
 
-/** The file on disk is a different vault now. The session has locked itself and changed nothing. */
+/** The session has locked itself and changed nothing. */
 public open class VaultReplaced(
     message: String = "the vault on disk was replaced by a different vault",
 ) : IllegalStateException(message)
 
-/**
- * The file on disk is an older copy of this vault (ADR-0014 §2). The session has locked
- * itself and changed nothing; an application that handles [VaultReplaced] handles this.
- */
+/** An older copy of this vault (ADR-0014 §2). The session has locked itself and changed nothing. */
 public class VaultRolledBack : VaultReplaced("the vault on disk was replaced by an older copy of itself")
 
 @OptIn(ExperimentalEncodingApi::class)
@@ -800,7 +657,5 @@ private fun BlobHeader.toAttachment(id: String) = Attachment(
     mimeType = mimeType,
     size = size,
     createdAt = createdAt,
-    // The header is JSON, so a thumbnail travels as text and is turned back into an image's
-    // bytes here rather than in each platform's UI.
     thumbnail = thumbnail?.let { runCatching { Base64.decode(it) }.getOrNull() },
 )

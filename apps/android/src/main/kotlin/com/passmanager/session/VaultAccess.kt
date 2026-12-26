@@ -17,42 +17,36 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
- * What every feature's state holder reaches the open vault through, and the one place where its
- * work leaves the thread that draws (ADR-0005 L7). What becomes of work the vault was locked
- * during is decided here, once, so no feature can forget to ask.
+ * The way every feature reaches the open vault, and the one place where its work leaves the drawing thread
+ * (ADR-0005 L7). What becomes of work the vault was locked during is decided here.
  */
 class VaultAccess(
     val sessions: VaultSessionHolder,
     val failure: LastFailure,
-    /** Lives as long as the activity's state, not a screen's. Results come back on its thread. */
+    /** Lives as long as the activity's state, not a screen's. */
     private val scope: CoroutineScope,
-    /**
-     * Where vault work runs: Argon2, crypto, files. Never the thread that draws (R-FLOW-06).
-     * A test passes an immediate dispatcher, so a screen can be drawn from an open vault
-     * without a scheduler in the way.
-     */
+    /** Never the thread that draws. */
     private val worker: CoroutineDispatcher,
     /** The vault on disk is a different one: the application locks. */
     private val onReplaced: () -> Unit,
-    /**
-     * Says that a change was not made after the vault was locked over it (R-FLOW-26). By itself on the
-     * lock screen, which shows [failure]; what has no lock screen to come back to needs another place.
-     */
+    /** Says that a change was not made after a lock (R-FLOW-26). The default is read on the lock screen. */
     private val saidLate: (String) -> Unit = failure::say,
-    /** Something failed while the vault is open. Its sentence, if it has one, is there by then. */
+    /** Called after the failure's sentence, if it has one, was said. */
     private val onFailed: () -> Unit = {},
 ) {
-    /**
-     * Set while a key is being derived, by whichever feature. One at a time: two would be two
-     * 64 MiB allocations, and for an unlock two answers to one question.
-     */
+    /** Across all features: two derivations at once would be two 64 MiB allocations. */
     var deriving by mutableStateOf(false)
         private set
 
+    /** What the owner asked for and is under way: each says whether they still wait. New after a lock, as [turns] is. */
+    private var awaited = ArrayList<() -> Boolean>()
+
+    /** While true the owner is not away, however long they touch nothing. */
+    val keepsWaiting: Boolean get() = awaitingPicker || awaited.any { it() }
+
     /**
-     * One change at a time: the list each leaves is on screen before the next begins, so an older
-     * list never takes the place of a newer one (R-FLOW-27). A lock begins anew: what it cut
-     * off holds up nothing in the next session.
+     * One change at a time, so that an older list never takes the place of a newer one (R-FLOW-27). New
+     * after a lock: what it cut off holds up nothing in the next session.
      */
     private var turns = Mutex()
 
@@ -60,16 +54,18 @@ class VaultAccess(
     private var replacedIn: Int? = null
 
     init {
-        sessions.onLocked { turns = Mutex() }
+        sessions.onLocked {
+            turns = Mutex()
+            awaited = ArrayList()
+            // The screen that waits for the picker is gone, and with it whoever would say that it closed.
+            awaitingPicker = false
+        }
     }
 
     /**
-     * Changes the vault: [work] on the worker, then [done] with what it returned, or a sentence
-     * saying why it was not done: [failed], unless there is a reason of its own.
-     *
-     * A vault locked meanwhile stays as the lock left it, so [done] doesn't happen then. A change
-     * that failed is said all the same (R-FLOW-26): silence would pass for a change that was made. So is
-     * one that [wrote] nothing by what [work] returned, which otherwise is for [done] to answer.
+     * [work] on the worker, then [done], or a sentence saying why it was not done: [failed], unless there
+     * is a reason of its own. After a lock [done] is not called, but a change that failed is still said, as
+     * is one that by [wrote] changed nothing.
      */
     fun <T> change(
         failed: String,
@@ -83,33 +79,32 @@ class VaultAccess(
         start(failed, work, done, dropped, settled, turns, saidWhenLocked = true)
     }
 
-    /** [change] for what leaves the list as it was, a file: no change of the vault's has to wait for it. */
+    /** [change] for what leaves the list as it was: no change has to wait for it. */
     fun <T> write(failed: String, work: () -> T, settled: () -> Unit = {}, done: (T) -> Unit) {
         failure.clear()
         start(failed, work, done, settled = settled, saidWhenLocked = true)
     }
 
     /**
-     * What a screen reads. It takes no failure off the screen, and once the vault is locked nobody
-     * is waiting for it: [dropped] hears of the result in place of [done], to erase what it holds.
-     * Null [failed] when the owner asked for nothing, so there is nothing to tell them.
-     *
-     * [inTurn] for the vault's own list, which must not be older than a change already shown.
+     * For what a screen reads. After a lock [dropped] gets the result in place of [done], to erase what it
+     * holds. [failed] is null when the owner asked for nothing. [inTurn] for the vault's own list, which must
+     * not be older than a change already shown. [awaited] says as long as it runs whether the owner waits for it,
+     * as for a file a cloud hands over.
      */
     fun <T> read(
         failed: String?,
         work: () -> T,
         dropped: (T) -> Unit = {},
         inTurn: Boolean = false,
+        awaited: () -> Boolean = { false },
         settled: () -> Unit = {},
         done: (T) -> Unit,
-    ): Job = start(failed, work, done, dropped, settled, turns.takeIf { inTurn }, cancellable = true)
+    ): Job = start(failed, work, done, dropped, settled, turns.takeIf { inTurn }, cancellable = true, waits = awaited)
 
     /**
-     * Work that derives a key; nothing happens while another derivation is running. When the vault
-     * was locked meanwhile, [dropped] hears of the result in place of [done], to erase what it
-     * holds. One that [changes] the vault is said like a [change]. It is [inTurn] only when it leaves
-     * another list: a change of the passphrase doesn't, and a save must not wait out its key.
+     * Does nothing while another derivation is running. [dropped] is as in [read]; one that [changes] the
+     * vault is said like a [change]. [inTurn] only when it leaves another list: a save must not wait out
+     * the key of a new passphrase.
      */
     fun <T> derive(
         failed: String,
@@ -130,7 +125,6 @@ class VaultAccess(
         start(failed, work, done, dropped, ended, turns.takeIf { inTurn }, saidWhenLocked = changes)
     }
 
-    /** From work still under way: [block] on the drawing thread, if the activity is still there. */
     fun onScreen(block: () -> Unit) {
         scope.launch { block() }
     }
@@ -144,9 +138,11 @@ class VaultAccess(
         turn: Mutex? = null,
         saidWhenLocked: Boolean = false,
         cancellable: Boolean = false,
+        waits: () -> Boolean = { true },
     ): Job {
         val ticket = sessions.ticket()
-        val run = suspend {
+        val waiting = awaited
+        val inTurn = suspend {
             turn?.lock()
             try {
                 val result = attempt { withContext(worker) { work() } }
@@ -159,7 +155,7 @@ class VaultAccess(
                             replacedIn = ticket
                             onReplaced()
                         }
-                        // The lock screen says the vault was replaced, and everything after failed for that.
+                        // After a replaced vault everything else fails for that, and it was said already.
                         if (open || (saidWhenLocked && ticket != replacedIn)) refused(it, failed, open)
                         if (open) onFailed()
                     }
@@ -167,11 +163,19 @@ class VaultAccess(
                 turn?.unlock()
             }
         }
-        // Seen through even when the activity ends first: a backup is written whole, and a key is erased.
+        val run = suspend {
+            waiting += waits
+            try {
+                inTurn()
+            } finally {
+                waiting -= waits
+            }
+        }
+        // Not cancelled when the activity ends: a backup is written whole, and a key is erased.
         return scope.launch { if (cancellable) run() else withContext(NonCancellable) { run() } }
     }
 
-    /** Every failure but a cancellation: an import too big for the heap is an `Error`, and is said too. */
+    /** An `Error` too: an import can be too big for the heap. */
     private inline fun <T> attempt(work: () -> T): Result<T> = try {
         Result.success(work())
     } catch (cancelled: CancellationException) {
@@ -181,13 +185,8 @@ class VaultAccess(
     }
 
     /**
-     * Says why something was refused, in this application's words (R-FLOW-11). An exception's own
-     * message is written for a log and can name a path, so the owner reads one only when it is a
-     * [Refusal], which was written for them.
-     *
-     * A vault replaced on disk has already locked its session. The application has followed it by
-     * now, so the lock screen is where the sentence is read (R-VAULT-15), whichever screen the
-     * change was started from.
+     * An exception's own message is written for a log and can name a path, so only a [Refusal]'s is shown
+     * (R-FLOW-11).
      */
     private fun refused(error: Throwable, sentence: String?, open: Boolean) {
         val said = when (error) {
@@ -206,16 +205,8 @@ class VaultAccess(
     }
 
     /**
-     * Set while a system screen this app asked for is in front — the file picker.
-     *
-     * Leaving the app locks it, and launching the document picker stops the activity, so
-     * without this the vault would lock the instant "Add attachment" was tapped and the file
-     * would come back to a session that no longer exists. Attaching would have been
-     * impossible rather than merely awkward.
-     *
-     * It is a real, narrow carve-out: if the user walks away while the picker is open, the
-     * vault stays unlocked behind it. Cleared the moment the result arrives, so the window is
-     * one file choice long.
+     * Set while this app's file picker is in front, which would otherwise lock the vault as it opens. The
+     * vault stays open behind it until the result arrives.
      */
     var awaitingPicker: Boolean = false
         private set

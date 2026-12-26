@@ -101,15 +101,12 @@ import com.passmanager.ui.components.TileRowInset
 import com.passmanager.ui.components.QuietButton
 import com.passmanager.ui.components.ScreenScaffold
 
-/**
- * One row of an entry. A secret row holds the field itself, not its text: the text is made when
- * the row is shown or copied, so an entry opened and left masked leaves none (ADR-0013).
- */
+/** A secret row holds the field and not its text, which is made only when it is shown or copied (ADR-0013). */
 private class DetailField(
     val label: String,
     private val plain: String,
     private val hidden: SecretText?,
-    /** The web page this value names, to be opened in the phone's browser. */
+    /** Set when the value is a web page the phone's browser can open. */
     val site: String? = null,
     /** How the value is laid out to be read. A copy is of the value itself. */
     val drawn: (String) -> String = { it },
@@ -130,19 +127,12 @@ fun ItemDetailScreen(
     onAddCard: () -> Unit = {},
 ) {
     var confirmingDelete by remember { mutableStateOf(false) }
-    // Which card, or which bank, is being asked: this entry's other half is chosen in a sheet.
     var linking by remember(item.id) { mutableStateOf(false) }
-    // The attachment whose removal is being asked about. A bin beside every row, one tap
-    // from the row that opens it, on a file that exists nowhere else: it asks first.
     var removing by remember(item.id) { mutableStateOf<Attachment?>(null) }
     var viewing by remember(item.id) { mutableStateOf<Attachment?>(null) }
     val fields = remember(item) { item.detailFields() }
     val attachments = remember(item.id) { mutableStateListOf<Attachment>() }
 
-    // Loaded once per item. Every attachment on the device has its header read to find the
-    // ones that belong here, which is the cost of an attachment naming its item rather than
-    // the other way round — and the reason an item's attachments cannot be orphaned by an
-    // edit to the item.
     fun reloadAttachments() = model.attachments(item) {
         attachments.clear()
         attachments.addAll(it)
@@ -156,16 +146,13 @@ fun ItemDetailScreen(
         }
     }
 
-    // Held here rather than by the scaffold, so that the entry comes back where it was left once
-    // an attachment it shows is closed (R-ATTACH-04).
+    // Held here, so that the entry comes back where it was after an attachment is closed (R-ATTACH-04).
     val scroll = rememberScrollState()
-    // What went wrong is said at the top of the page; a card or a file is added from its end.
+    // The failure is said at the top of the page; a card or a file is added from its end.
     LaunchedEffect(model.failures) { if (model.failureMessage != null) scroll.scrollTo(0) }
 
-    // Full screen and inside this activity's window, so the attachment is covered by the
-    // same FLAG_SECURE as everything else. A dialog would be its own window and would not be.
-    // In place of the entry rather than over it, so nothing of the entry shows, answers a tap
-    // or is read out behind it (R-ATTACH-04).
+    // Not a dialog, whose window would lack FLAG_SECURE. In place of the entry and not over it, so that nothing
+    // of the entry shows or answers a tap behind it (R-ATTACH-04).
     viewing?.let { open ->
         AttachmentViewerScreen(open, preview = { model.preview(open) }, onBack = { viewing = null })
         return
@@ -220,7 +207,7 @@ fun ItemDetailScreen(
             }
         }
         RelatedItems(model, item, onOpen) {
-            // Without a card to choose there is no question to ask.
+            // Without a card to choose there is nothing to ask.
             val bank = item.payload as? ItemPayload.Bank
             if (bank != null && model.items.cardsFor(item.id, bank.cardIds).isEmpty()) onAddCard() else linking = true
         }
@@ -319,9 +306,7 @@ fun ItemDetailScreen(
             destructive = true,
             onConfirm = {
                 confirmingDelete = false
-                // No back here: once the entry is gone its route pops itself, and only while it is
-                // still where the owner is (MainActivity). A delete that failed leaves the owner
-                // here, told why.
+                // No onBack(): once the entry is gone its route pops itself. After a failure the owner stays here, told why.
                 model.delete(item.id)
             },
             onCancel = { confirmingDelete = false },
@@ -329,13 +314,7 @@ fun ItemDetailScreen(
     }
 }
 
-/**
- * The picture in an attachment's row, when it has one.
- *
- * Decoded from the header, which is already in hand — the attachment itself stays sealed.
- * Anything without one gets a placeholder rather than a shifting layout, because a list where
- * some rows are taller than others reads as broken.
- */
+/** Drawn from the header; the attachment itself stays sealed. */
 @Composable
 internal fun AttachmentThumbnail(attachment: Attachment) {
     val image = remember(attachment.id) {
@@ -371,18 +350,11 @@ internal fun AttachmentThumbnail(attachment: Attachment) {
 
 private val ThumbnailShape = RoundedCornerShape(8.dp)
 
-/**
- * The other entries this one is connected to: a bank's cards, or the bank that issued a card.
- *
- * [onLink] is the way to one more. A bank always has it. A card has it until a bank lists it, and
- * only when the vault has a bank to choose: the bank is what gives the card its colour and emblem.
- */
+/** A card has [onLink] until a bank lists it, and only when the vault has a bank to choose. */
 @Composable
 private fun RelatedItems(model: ItemsModel, item: VaultItem, onOpen: (VaultItem) -> Unit, onLink: () -> Unit) {
     val related = when (val payload = item.payload) {
-        // Identifiers that resolve to nothing are skipped rather than shown as a broken row.
-        // A card deleted elsewhere leaves its bank dangling, which is expected and is not an
-        // error to report to anyone.
+        // One that names nothing is skipped: a card deleted elsewhere leaves its identifier in the bank.
         is ItemPayload.Bank -> payload.cardIds.mapNotNull { id -> model.items.firstOrNull { it.id == id } }
         is ItemPayload.Card -> model.items.banksOf(item.id)
         else -> return
@@ -415,12 +387,8 @@ private fun RelatedItems(model: ItemsModel, item: VaultItem, onOpen: (VaultItem)
 }
 
 /**
- * The card, and under it the four things done with one.
- *
- * Whether it is open and which way up it lies is this composable's own state, so both go when the
- * page is left: a card left open behind a screen lock is a card open to whoever picks the phone up
- * next. Closed, it is drawn from what a closed card shows; the number and the code become text only
- * while the owner has them open or copies them (ADR-0013).
+ * [open] and [back] are kept here, so that both go when the page is left. A closed card is drawn without
+ * making text of its number or its code (ADR-0013).
  */
 @Composable
 private fun CardSection(card: ItemPayload.Card, look: CardLook, clipboard: CopyTarget) {
@@ -451,10 +419,8 @@ private fun CardSection(card: ItemPayload.Card, look: CardLook, clipboard: CopyT
             val each = Modifier.weight(1f)
             val toggle = if (open) "Hide" else "Show"
             RoundAction(if (open) Glyphs.HIDE else Glyphs.SHOW, toggle, "$toggle the card's details", { open = !open }, each)
-            // Without the spaces it is drawn with: a payment form that takes 16 characters would
-            // cut the last three digits off a number pasted with them.
+            // Without spaces: a form that takes 16 characters would cut the last three digits off.
             CopyRoundAction("Number", "card number", number, sensitive = true, clipboard, each)
-            // The two other things a payment form asks for, one tap each, without showing them.
             if (card.cardExpiry.isNotEmpty()) {
                 CopyRoundAction("Expiry", "expiry date", { print.expiry }, sensitive = true, clipboard, each)
             }
@@ -467,11 +433,7 @@ private fun CardSection(card: ItemPayload.Card, look: CardLook, clipboard: CopyT
 
 private const val WordsFitFourAcross = 1.4f
 
-/**
- * The first letter of a name the owner typed, capitalised the way the owner's language does
- * it — `istanbul` becomes İ under a Turkish locale, not I — and taken by code point, so a name
- * that starts outside the basic plane is not cut in half.
- */
+/** Upper case as the owner's language has it (`i` is `İ` in Turkish), and never half of a surrogate pair. */
 internal fun initialOf(name: String, locale: Locale = Locale.getDefault()): String {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return ""
@@ -479,7 +441,6 @@ internal fun initialOf(name: String, locale: Locale = Locale.getDefault()): Stri
     return trimmed.substring(0, end).uppercase(locale)
 }
 
-/** One place a card is saved, as a chip. */
 @Composable
 private fun AppChip(name: String) {
     Row(
@@ -491,7 +452,6 @@ private fun AppChip(name: String) {
     ) {
         Box(
             Modifier
-                // Grows with the letter in it.
                 .size(with(LocalDensity.current) { 22.sp.toDp() })
                 .background(MaterialTheme.colorScheme.secondaryContainer, PillShape),
             contentAlignment = Alignment.Center,
@@ -506,14 +466,7 @@ private fun AppChip(name: String) {
     }
 }
 
-/**
- * The passwords this account used to have.
- *
- * Shown because the only reason to keep them is to answer "have I used this one before",
- * which cannot be answered by a list nobody can read. Hidden by default like every other
- * secret here — an old password is still a password, and on most accounts it is one the
- * owner has reused somewhere else.
- */
+/** Hidden by default: an old password is often still used somewhere else. */
 @Composable
 private fun PreviousPasswords(passwords: List<SecretText>) {
     var shown by remember { mutableStateOf(false) }
@@ -572,8 +525,6 @@ private fun DetailRow(field: DetailField, clipboard: CopyTarget) {
             RevealAction(shown, field.label.lowercase()) { shown = !shown }
         }
         if (field.site != null) OpenSiteAction(field.site)
-        // The field's name stays here. What the clip is labelled, which copies are marked
-        // secret and when one is taken back are the clipboard's to decide, for every row.
         CopyAction(field.label.lowercase(), field::value, field.secret, clipboard)
     }
 }
@@ -597,7 +548,6 @@ private fun OpenSiteAction(site: String) {
     )
 }
 
-/** Only the fields this kind actually has, and only the ones that are filled in. */
 private fun VaultItem.detailFields(): List<DetailField> {
     val fields = mutableListOf<DetailField>()
     fun plain(label: String, value: String) = fields.add(DetailField(label, value, null))
@@ -609,25 +559,22 @@ private fun VaultItem.detailFields(): List<DetailField> {
             hidden("Password", p.password)
             fields.add(DetailField("Address", p.address, null, site = webPage(p.address)))
         }
-        // Nothing: a card's four printed fields are drawn on the card face above, where they
-        // are in the places they are printed. Repeating them as labelled rows underneath would
-        // be the same four facts twice.
+        // Drawn on the card, by CardSection.
         is ItemPayload.Card -> Unit
         is ItemPayload.Bank -> {
             if (!p.isNamedByItsBank()) plain("Bank", p.bankName)
             fields.add(DetailField("Account", "", p.accountNumber, drawn = Iban::spaced))
             hidden("Password", p.password)
         }
-        // A person is drawn as a contact is, by PersonHero and PersonDetails, not as rows.
+        // Drawn by PersonHero and PersonDetails.
         is ItemPayload.Identity -> return emptyList()
-        // A note's text is the note, drawn as a page above rather than as a row named Notes.
+        // Drawn by NoteBody.
         is ItemPayload.Note -> return emptyList()
     }
     hidden("Notes", payload.notes)
     return fields.filter { !it.isEmpty }
 }
 
-/** The eye beside a value that is being kept back. Says what it will do, and to [what]. */
 @Composable
 private fun RevealAction(shown: Boolean, what: String, onToggle: () -> Unit) {
     IconAction(
@@ -638,14 +585,7 @@ private fun RevealAction(shown: Boolean, what: String, onToggle: () -> Unit) {
     )
 }
 
-/**
- * A value that is being kept back, drawn rather than typed.
- *
- * Always [Metrics.Mask.DOTS] dots, whatever the value's length: a mask that tracks the length
- * publishes it, and the length is most of what a guess needs. Circles rather than a bullet
- * character, so the shape does not change with the face that happens to be loaded and cannot be
- * reordered by a right-to-left language.
- */
+/** Always the same number of dots: a mask as long as the value would publish its length. */
 @Composable
 private fun MaskedValue(shownAs: TextStyle) {
     Box(contentAlignment = Alignment.CenterStart) {
@@ -660,15 +600,6 @@ private fun MaskedValue(shownAs: TextStyle) {
     }
 }
 
-/**
- * What the entry is, above what it holds: its kind as a tile, its name, and its kind as a word.
- *
- * The kind is said twice on purpose — as the tile's colour, and as a word under the name —
- * because the colour is quick and the word is certain, and one of the two is unavailable to
- * whoever cannot see the other. The tile wears the same logo or letter it wears in the list,
- * so the entry that was tapped is recognisably the one that opened. The name here is the
- * screen's title; the bar shows it only once this has scrolled away.
- */
 @Composable
 private fun Hero(item: VaultItem, brand: BrandMark?) {
     Row(
@@ -692,8 +623,7 @@ private fun Hero(item: VaultItem, brand: BrandMark?) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            // The surface's own quiet ink, not the kind's colour: the tile beside it already
-            // says the colour, and a word in the tint does not reach 4.5:1 on the light theme.
+            // Not in the kind's colour, which does not reach 4.5:1 on the light theme.
             Text(
                 item.category.label,
                 style = MaterialTheme.typography.bodyMedium,
@@ -703,13 +633,6 @@ private fun Hero(item: VaultItem, brand: BrandMark?) {
     }
 }
 
-/**
- * A person at the top of their identity, the way a contact opens: the circle with their
- * initials, their name as the screen's heading, where they work under it, and the name the
- * entry goes by in the list as a tag, when it is not simply their name.
- *
- * An identity with no name yet is headed by the entry's name instead, and has no tag.
- */
 @Composable
 private fun PersonHero(person: ItemPayload.Identity) {
     val name = fullNameOf(person.firstName, person.lastName)
@@ -741,14 +664,6 @@ private fun PersonHero(person: ItemPayload.Identity) {
     }
 }
 
-/**
- * The ways of reaching a person, in one card, the way a contact lists them: the value first and
- * large, what it is under it and small, its glyph at the start and its copy at the end. No rules
- * between the lines — the glyphs already make the column.
- *
- * The notes are a card of their own under it: they are kept back, and they are not a way of
- * reaching anyone.
- */
 @Composable
 private fun PersonDetails(person: ItemPayload.Identity, clipboard: CopyTarget) {
     val lines = listOf(
@@ -797,13 +712,8 @@ private fun ContactRow(glyph: String, field: DetailField, clipboard: CopyTarget)
 }
 
 /**
- * A note's text, on a page of its own: a card with a bar along its top — what it is, then show
- * and copy, where every other kept-back value has them — and the text under it at reading size
- * and the width of the card.
- *
- * Kept back until asked for, like every secret on this screen: notes are where recovery codes
- * end up. Kept back, the page says so and all of it is a place to tap. It looks the same whatever
- * the note says: a cover that followed the text would publish its length and its shape.
+ * Kept back like every secret here: notes are where recovery codes end up. The cover is the same whatever the
+ * note says, since one that followed the text would publish its length.
  */
 @Composable
 private fun NoteBody(body: SecretText, clipboard: CopyTarget) {
@@ -838,7 +748,6 @@ private fun NoteBody(body: SecretText, clipboard: CopyTarget) {
     }
 }
 
-/** What a kept-back note shows in place of its text: that it is hidden, and how to see it. */
 @Composable
 private fun CoveredPage(onShow: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
@@ -856,17 +765,15 @@ private fun CoveredPage(onShow: () -> Unit) {
     }
 }
 
-// Showing a short note does not make the card jump.
+// So that showing a short note does not make the card jump.
 private val NotePageHeight = 140.dp
 
-/** What the screen is headed by: an identity's person when it names one, else the entry. */
 private fun VaultItem.heading(): String = when (val p = payload) {
     is ItemPayload.Identity -> fullNameOf(p.firstName, p.lastName).ifEmpty { p.title }
     else -> p.title
 }
 
-/** The tile beside an entry's name: larger than a row's, so the screen has a clear top. */
 private const val HeroTile = 56
 
-// The same size as on the editor, so the person does not change size when the form is saved.
+// The same as on the editor, so that the person does not change size on save.
 private const val PersonHeroSize = 88

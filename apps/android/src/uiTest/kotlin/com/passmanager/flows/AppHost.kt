@@ -22,10 +22,7 @@ import com.passmanager.ui.theme.PassManagerTheme
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 
-/**
- * Mounts the real application root inside the same theme and surface wrapper [com.passmanager.app.MainActivity]
- * uses, backed by a [AppModel] at the file format's minimum legal Argon2 cost.
- */
+/** The real application root in the activity's theme and surface, with the cheapest legal key derivation. */
 internal class AppHost(val rule: ComposeContentTestRule) {
 
     val model: AppModel = createModel()
@@ -73,7 +70,6 @@ internal class AppHost(val rule: ComposeContentTestRule) {
     }
 }
 
-/** Clears persisted vault, biometric key, and blobs so each flow starts from an empty vault. */
 internal fun resetAppStorage(application: Application) {
     vaultFiles(application).delete()
     BiometricVaultKey(application).remove()

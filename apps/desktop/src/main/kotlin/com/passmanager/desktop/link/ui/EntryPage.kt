@@ -35,13 +35,10 @@ import com.passmanager.link.wire.EntryField
 import com.passmanager.link.wire.EntryFields
 import com.passmanager.link.wire.Item
 
-/** Where an entry's page stands with the phone. */
 internal class PageLook(
-    /** Every field, once the phone sent them. */
     val fetched: EntryFields?,
-    /** Whether this phone can send them. */
     val wholeEntries: Boolean,
-    /** They are being asked for. */
+    /** Every field is being asked for. */
     val waiting: Boolean,
     /** Only the password is being asked for. */
     val asking: Boolean,
@@ -49,10 +46,7 @@ internal class PageLook(
     val busy: Boolean,
 )
 
-/**
- * One entry of the phone's. It opens with what the list already told and asks the phone nothing;
- * every other field comes with one request and is forgotten with the page.
- */
+/** Opens with what the list told; the rest comes with one request and is forgotten with the page. */
 @Composable
 internal fun EntryPage(
     entry: Item,
@@ -61,7 +55,7 @@ internal fun EntryPage(
     /** Set when the page is in the list's place. */
     onBack: (() -> Unit)?,
     onShowAll: () -> Unit,
-    /** The keys go back to the page: a clicked button would keep Enter for itself. */
+    /** Takes the focus back: a clicked button would keep Enter for itself. */
     afterClick: () -> Unit,
     actions: AgentActions,
 ) {
@@ -104,7 +98,6 @@ internal fun EntryPage(
     }
 }
 
-/** What is not here yet, and the one button that brings it. */
 @Composable
 private fun RestOnPhone(title: String, look: PageLook, onShowAll: () -> Unit, onCopyPassword: (() -> Unit)?) {
     PanelCard {
@@ -122,7 +115,7 @@ private fun RestOnPhone(title: String, look: PageLook, onShowAll: () -> Unit, on
                 }
             }
             if (look.waiting || (look.asking && onCopyPassword != null)) {
-                // As tall as the buttons it stands for, so the card keeps its height.
+                // As tall as the buttons it replaces.
                 Asking(Modifier.height(Metrics.Size.FIELD_DESKTOP.dp))
             } else if (look.wholeEntries || onCopyPassword != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Metrics.Space.S.dp)) {
@@ -155,7 +148,7 @@ private fun rowOf(value: EntryFields.Value): FieldRow {
     return if (value.field.secret) FieldRow(label, value.text) else FieldRow(label, value.text.reveal { it })
 }
 
-/** What of the entry was not sent; null when all of it was. */
+/** Null when all of it was sent. */
 private fun staysOnPhone(entry: EntryFields): String? {
     val parts = listOfNotNull(
         when (entry.previousPasswords) {

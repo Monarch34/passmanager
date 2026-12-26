@@ -55,22 +55,9 @@ import com.passmanager.ui.theme.ButtonShape
 import com.passmanager.ui.theme.FabShape
 import kotlinx.coroutines.launch
 
-/**
- * The vault list, inside the two things that reach everything else: a drawer, and the bar and
- * button the list carries itself.
- *
- * The split between them is the decision worth stating. The drawer holds the places you visit —
- * the generator, settings, what this is. Locking, adding and the desktop link are **not** in
- * it: locking is the safety action and sits in the list's own bar, one tap from anywhere on the
- * list; adding is the reason the application is open and is the one raised button; and whether
- * a computer is connected is a fact about the vault right now, so the bar's desktop button
- * carries a dot and the list a status line while it is. A drawer entry with a badge is a fact
- * nobody sees.
- */
-/** Where the drawer and the list's actions lead. The application decides what each one opens. */
 class ShellActions(
     val onEntry: (VaultItem) -> Unit = {},
-    /** Adds an entry, with a title when one is known already. */
+    /** With a title when one is known already, else with an empty one. */
     val onAdd: (String) -> Unit = {},
     val onGenerator: () -> Unit = {},
     val onSettings: () -> Unit = {},
@@ -80,9 +67,8 @@ class ShellActions(
 )
 
 /**
- * What the list shows about a paired computer: whether there is one, whether it is [connected] or
- * a lost connection is being tried again, and the status line that says so. The banner is passed
- * in rather than built here, so the list does not depend on the pairing package.
+ * [live] is also true while a lost connection is tried again. The banner is passed in, so that the list does
+ * not depend on the pairing package.
  */
 class DesktopSlot(
     val live: Boolean = false,
@@ -90,11 +76,7 @@ class DesktopSlot(
     val banner: @Composable () -> Unit = {},
 )
 
-/**
- * [selected] is the entry open beside the list when the window is wide enough for both; its
- * row is marked so the two panes read as one screen. [initialDrawer] is how the drawer starts,
- * which is closed everywhere but in a picture of the drawer itself.
- */
+/** [selected] is the entry open beside the list, when the window is wide enough for both. */
 @Composable
 fun VaultShell(
     model: ItemsModel,
@@ -114,8 +96,7 @@ fun VaultShell(
         drawerState = drawer,
         modifier = modifier,
         drawerContent = {
-            // Never the whole width: a strip of the list stays in view, and tapping it closes
-            // the drawer. On a 360dp phone the sheet's own 360dp cap would cover everything.
+            // A strip of the list stays in view to close the drawer by; the sheet's own cap would cover a small phone.
             val widest = (LocalConfiguration.current.screenWidthDp - DrawerEdgeDp).coerceAtMost(DrawerMaxDp)
             ModalDrawerSheet(
                 modifier = Modifier.widthIn(max = widest.dp),
@@ -153,8 +134,7 @@ fun VaultShell(
                 desktop = desktop,
                 selected = selected,
             )
-            // The empty vault has a button of its own in the middle of the page, and so has a
-            // search that found nothing: that one adds what was looked for (R-SEARCH-03).
+            // The empty vault and a search that found nothing (R-SEARCH-03) have a button of their own.
             val offered = model.items.isEmpty() || model.search.offersToAdd
             if (!offered) {
                 NewEntryButton(
@@ -217,7 +197,6 @@ private fun DrawerRow(glyph: String, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(Metrics.Space.S.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // As wide as the logo above, so that every name in the drawer starts on one line.
         Box(Modifier.width(Metrics.Size.TILE.dp), contentAlignment = Alignment.Center) {
             Glyph(glyph, label = null, size = Metrics.Size.GLYPH, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -225,15 +204,10 @@ private fun DrawerRow(glyph: String, label: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * The one raised action: an extended button, glyph and words, because "+" alone in a vault that
- * holds five kinds of thing does not say what it adds. The words go once the list is scrolled,
- * where they would lie over the names being read; the sign is recognised by then.
- */
 @Composable
 private fun NewEntryButton(list: LazyListState, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val scrolled by remember(list) { derivedStateOf { list.canScrollBackward } }
-    // Beside another application the list may be four rows tall, and a labelled button would sit over one.
+    // Beside another application the list may be four rows tall, and a labelled button would cover one.
     val compact = scrolled || LocalConfiguration.current.screenHeightDp < CompactHeightDp
     Row(
         modifier
@@ -258,9 +232,7 @@ private fun NewEntryButton(list: LazyListState, onAdd: () -> Unit, modifier: Mod
     }
 }
 
-/** Below this a window has only part of the screen, whatever its width. */
 private const val CompactHeightDp = 480
 
-/** The drawer's own cap, and the strip of the screen it always leaves showing. */
 private const val DrawerMaxDp = 360
 private const val DrawerEdgeDp = 56

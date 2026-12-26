@@ -40,7 +40,7 @@ internal class FormatFuzzTest {
             } catch (t: Throwable) {
                 failCrash("PmVault.parse", seed, i, input, t)
             }
-            // Never call openWithPassphrase here: a mutated descriptor can request 256 MiB x 16 Argon2.
+            // Never call openWithPassphrase here: a mutated descriptor can ask for 256 MiB x 16 of Argon2.
             when (parsed) {
                 is VaultParse.Sealed,
                 is VaultParse.Damaged,
@@ -56,7 +56,7 @@ internal class FormatFuzzTest {
         val seeds = blobSeeds()
         val seed = TestData.FuzzSeed xor 0x12L
         val mutator = Mutator(seed)
-        // FixedPrefix is 4 + 1 + 16 + 60 = 81; header record u32 length starts at 81.
+        // PrefixSize is 4 + 1 + 16 + 60 = 81; the header record's u32 length starts there.
         val lengthOffsets = intArrayOf(81)
 
         seeds.use {

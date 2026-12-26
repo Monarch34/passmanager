@@ -6,12 +6,8 @@ import java.io.IOException
 import java.security.SecureRandom
 
 /**
- * The highest generation this machine opened, per vault (ADR-0014 §3): one owner-only file per
- * vault in `freshness/` next to the safe's vault, holding the number as text.
- *
- * Whoever can roll back the vault file as this user can roll this back too; it stops an old
- * copy put back by accident or by another program that only knew where the vault was. That
- * is all an application-level record can do, and ADR-0014 says so.
+ * The highest generation this machine opened, per vault: one owner-only file each. It catches an old copy put back by
+ * accident; whoever can replace the vault file as this user can replace this too (ADR-0014 §3).
  */
 class JvmFreshnessRecord(dataDirectory: File) : FreshnessRecord {
 
@@ -43,7 +39,7 @@ class JvmFreshnessRecord(dataDirectory: File) : FreshnessRecord {
         syncDirectory(directory)
     }
 
-    /** Only the core's ids name a file: 32 hex digits, so nothing else can reach a path. */
+    /** Only 32 hex digits name a file, so nothing else can reach a path. */
     private fun fileFor(vaultId: String): File? =
         if (VaultId.matches(vaultId)) File(directory, vaultId) else null
 

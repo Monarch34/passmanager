@@ -12,7 +12,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** A whole entry asked for, approved and received, between the two real machines. */
 class EntryDriveTest {
 
     private val items = listOf(

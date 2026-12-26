@@ -1,11 +1,7 @@
 import SwiftUI
 import PassManagerKit
 
-/// The design's tokens, in one place.
-///
-/// A hand-kept mirror of `core/design`'s `Palette`: neutral greys carry the structure and one
-/// teal carries meaning. The values are copied rather than shared because Swift cannot read a
-/// Kotlin constant.
+/// Copied by hand from `core/design`'s `Palette`; Swift cannot read a Kotlin constant.
 enum Palette {
     static let background = dynamic(light: 0xF7F7F8, dark: 0x0F1011)
     static let surface = dynamic(light: 0xFFFFFF, dark: 0x17181A)
@@ -13,7 +9,7 @@ enum Palette {
 
     static let onSurface = dynamic(light: 0x16181B, dark: 0xECEDEE)
     static let onSurfaceVariant = dynamic(light: 0x4F535A, dark: 0x9FA2A8)
-    /// Hairlines and quiet fills: `Palette.LIGHT_OUTLINE_VARIANT` / `DARK_OUTLINE_VARIANT`.
+    /// `Palette.LIGHT_OUTLINE_VARIANT` / `DARK_OUTLINE_VARIANT`.
     static let outline = dynamic(light: 0xDCDEE2, dark: 0x2A2B2E)
 
     static let primary = dynamic(light: 0x0D6B64, dark: 0x45C4B0)
@@ -21,7 +17,6 @@ enum Palette {
 
     static let error = dynamic(light: 0xB42318, dark: 0xF28B82)
 
-    /// One colour per category, so a row's kind reads before its text does.
     static func category(_ category: ItemCategory) -> Color {
         switch category {
         case .card: return dynamic(light: 0xB45309, dark: 0xFCD34D)
@@ -76,7 +71,6 @@ extension ItemCategory {
     }
 }
 
-/// A grouped panel, which is the one structural device the whole design is built from.
 struct PanelCard<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -88,15 +82,10 @@ struct PanelCard<Content: View>: View {
     }
 }
 
-/// The label sits inside an unbroken border rather than above it — the field shape the
-/// restyle introduced, and the reason this is a component rather than a modifier.
 struct PanelField: View {
     let label: String
     @Binding var text: String
     var secure: Bool = false
-    /// Lets the field grow. Set for notes, which are the one field where a line break is
-    /// content rather than formatting — a secure note's whole substance is in this field, and
-    /// a single-line box made the Note category unusable for what it exists to hold.
     var multiline: Bool = false
 
     var body: some View {

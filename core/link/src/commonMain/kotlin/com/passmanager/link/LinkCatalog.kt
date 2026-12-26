@@ -9,29 +9,15 @@ import com.passmanager.link.wire.EntryFields
 import com.passmanager.link.wire.Item
 
 /**
- * What of a vault the desktop may see, and which secret answers a request.
+ * What of a vault the desktop may see. Shared so that every phone app applies the same rule.
  *
- * Here rather than in each phone application, for the reason `Bank.withHistoryFrom` is in the
- * domain rather than in each editor: it is a rule two applications must apply identically, and
- * a rule written twice eventually disagrees with itself. Android and iOS both hand their
- * unlocked items to this object and send what it returns.
- *
- * ### The rule
- *
- * Every entry is listed, and says whether it has a password: that is what
- * the desktop may ask for alone (`GetPassword`). Everything else an entry holds leaves only as
- * the whole of it (`GetEntry`), which the owner approves on the phone each time. A desktop too
- * old to ask for that is not sent the entries without a password; `PhoneLink` sees to it.
- *
- * What is shown about an entry is what the phone's own list shows on an unlocked screen:
- * title, username, address, kind. Never a [SecretText], never the notes.
+ * Every entry is listed, with only what the phone's own list shows: never a [SecretText], never the notes. The rest
+ * leaves only through [password] or [fields], after the owner approves.
  */
 public object LinkCatalog {
 
-    /** The entries to list, in the order given. */
     public fun entries(items: List<VaultItem>): List<Item> = items.map(::entry)
 
-    /** One entry as the desktop's list shows it. */
     public fun entry(item: VaultItem): Item {
         val payload = item.payload
         val login = payload as? ItemPayload.Login
@@ -45,18 +31,10 @@ public object LinkCatalog {
         )
     }
 
-    /**
-     * The password of [item] as bytes the caller owns, or null if it has none.
-     *
-     * The caller passes the result to `PhoneLink.approve`, which seals it into the frame and
-     * destroys it. It never becomes a `String` on the way.
-     */
+    /** The password as a copy the caller owns, or null if the item has none. */
     public fun password(item: VaultItem): Secret? = passwordOf(item.payload)?.toSecret()
 
-    /**
-     * Every filled field of [item], in the order they are read, as copies the caller owns, for
-     * `PhoneLink.approveEntry`. A bank's earlier passwords and the [attachments] are only counted.
-     */
+    /** Every filled field, as copies the caller owns. Earlier bank passwords and [attachments] are only counted. */
     public fun fields(item: VaultItem, attachments: Int): EntryFields {
         val payload = item.payload
         val filled = ArrayList<EntryFields.Value>()

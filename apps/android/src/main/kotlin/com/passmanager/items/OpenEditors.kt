@@ -1,31 +1,35 @@
 package com.passmanager.items
 
 import com.passmanager.domain.item.ItemId
+import com.passmanager.domain.item.VaultItem
 
 /**
- * The open editors' drafts: what is typed into each and the files picked for it (R-FLOW-12).
- * More than one, since a second entry can be started from the list beside the first.
- *
- * Here rather than in the composition, because Android builds the screen again when the phone
- * is turned or the font size or theme changes, and a window that grows wide enough for two
- * panes draws the editor in a pane of its own; a draft the screen held went each time. Not in
- * the instance state either: Android keeps that outside this process, and a half-typed
- * password would go with it. Let go of when their editor leaves the route stack ([keep])
- * and when the vault locks, so none outlives the key.
+ * The open editors' drafts (R-FLOW-12). Not in the composition, which is built again on a turn or a new
+ * theme, and never in the instance state: Android keeps that outside this process, and a half-typed password
+ * would go with it. Let go of when the editor closes ([keep]) and when the vault locks.
  */
 internal class OpenEditors {
     private val drafts = mutableMapOf<EditorKey, EditorDraft>()
 
-    /** The draft of the editor [key] names: the one already open, or a new one from [start]. */
     fun draft(key: EditorKey, start: () -> EditorDraft): EditorDraft = drafts.getOrPut(key, start)
 
-    /** Only [open] are open still: every other draft, and any file picked for it, goes now. */
+    /** The entry [id] as its open editor knows it. */
+    fun edited(id: String): VaultItem? = drafts.entries.firstOrNull { it.key.id == id }?.value?.from
+
+    /** Closes every draft whose editor is not in [open], with the files picked for it. */
     fun keep(open: Set<EditorKey>) {
         (drafts.keys - open).forEach { drafts.remove(it)?.close() }
     }
 
-    /** [bank], or the one [card] was with, may be open in an editor under this screen, with the links it had before. */
+    /** [card] was linked to [bank]: an open draft takes that as what it had loaded, not as a change of its own. */
     fun linkedMeanwhile(bank: String, card: ItemId) {
-        drafts.forEach { (key, draft) -> draft.fields.linkedMeanwhile(card, here = (key.id ?: draft.newId.value) == bank) }
+        drafts.forEach { (key, draft) -> draft.linkedMeanwhile(card, here = draft.idUnder(key) == bank) }
     }
+
+    /** A save tried again after a file failed finds what the first one wrote, and that is no one else's change. */
+    fun saved(item: VaultItem) {
+        drafts.forEach { (key, draft) -> if (draft.idUnder(key) == item.id.value) draft.from = item }
+    }
+
+    private fun EditorDraft.idUnder(key: EditorKey) = key.id ?: newId.value
 }

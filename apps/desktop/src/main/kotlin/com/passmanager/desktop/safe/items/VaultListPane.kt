@@ -36,14 +36,7 @@ import com.passmanager.desktop.ui.components.listRowText
 import com.passmanager.desktop.ui.components.listSubtitle
 import com.passmanager.domain.item.VaultItem
 
-/**
- * The list: what the safe holds, a way to narrow it, and every entry that is left.
- *
- * On a wide window this is the left pane and stays put while the right one changes; on a
- * narrow one it is the whole screen. Either way it is the same composable, so the two layouts
- * cannot drift. With [explainsEmpty] off, an empty safe draws nothing under the header: the wide
- * pane beside it says so instead.
- */
+/** The wide layout turns [explainsEmpty] off, because the pane beside the list says it. */
 @Composable
 fun VaultListPane(
     model: ItemsModel,
@@ -77,11 +70,9 @@ fun VaultListPane(
                 }
                 PrimaryButton("New entry", onAdd, glyph = Glyphs.ADD)
             }
-            // Nothing to search or narrow yet: the empty safe says what to do instead.
             if (model.items.isNotEmpty()) {
                 SearchField(model.query, onQueryChange = { model.query = it }, placeholder = "Search the safe")
-                // Wrapped, not scrolled: a chip cut off at the pane's edge reads as a bug. At the
-                // list pane's width the five kinds and "All" fit on one line.
+                // Wrapped, not scrolled: a chip cut off at the pane's edge reads as a bug.
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ChipGap.dp),
@@ -117,7 +108,6 @@ fun VaultListPane(
     }
 }
 
-/** "6 entries", or "2 of 6 entries" while a search or a kind narrows the list. */
 private fun count(shown: Int, total: Int, narrowed: Boolean): String {
     val noun = if (total == 1) "entry" else "entries"
     return when {
@@ -127,10 +117,7 @@ private fun count(shown: Int, total: Int, narrowed: Boolean): String {
     }
 }
 
-/**
- * The wide layout's right pane while nothing is open. An empty safe is explained here and not in
- * the list beside it: the wide pane has the room, and the message is said once.
- */
+/** The wide layout's right pane while nothing is open. */
 @Composable
 fun NothingSelectedPane(hasEntries: Boolean) {
     if (hasEntries) {

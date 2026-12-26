@@ -22,32 +22,9 @@ import kotlinx.serialization.json.Json
  * content record        4 + 12 + sealed     the bytes
  * ```
  *
- * ### Why attachments are not in the vault file
- *
- * The vault is one sealed document rewritten on every save. A five-megabyte scan inside it
- * would make every edit to every password rewrite five megabytes, and would put the whole
- * thing in memory twice to do it. Keeping each attachment in its own file means attaching
- * one does not touch the vault at all.
- *
- * ### The ownership pointer runs blob to item, and only that way
- *
- * The item does not list its attachments; each attachment names its item. That is the
- * opposite of the obvious design and it is deliberate. If the item body held the list, an
- * attachment added on one device would vanish the moment the other device's copy of that
- * item won a merge — the file surviving on disk, orphaned and unreachable, while the owner
- * watched it disappear. Pointing the other way, an attachment can only be lost by deleting
- * the attachment.
- *
- * **Which is why `itemId` is not in the associated data.** It cannot be: ownership lives
- * inside the seal, so nothing knows the item until the header is open. Only `blobId` is
- * authenticated. Nothing is weakened by that — the header's own tag still stops an
- * attachment being re-parented, and a different vault key still cannot open it at all.
- *
- * ### The blob's key is wrapped, not derived
- *
- * A derived key would mean rotating the vault key re-encrypts every attachment byte a user
- * owns. A wrapped one makes rotation sixty bytes per attachment and no file rewritten. It is
- * the same argument the vault's own two-key model makes, one level down.
+ * The attachment names its item, not the other way round: a list in the item would lose attachments
+ * when another copy of that item wins a merge. The itemId is inside the seal, so only `blobId` can
+ * be associated data.
  */
 public object PmBlob {
 
@@ -57,32 +34,17 @@ public object PmBlob {
 
     public const val IdSize: Int = 16
 
-    /**
-     * Five mebibytes. Not a guess about what people attach, but the bound that keeps a
-     * single `AesGcm.seal` — which takes and returns whole arrays on every platform —
-     * from being the thing that runs a phone out of memory.
-     */
+    /** 5 MiB: sealing holds the attachment and its ciphertext in memory at once. */
     public const val MaxContentSize: Int = 5 * 1024 * 1024
 
-    /**
-     * Sixteen kibibytes: a name, a type, and a thumbnail bounded at eight before encoding.
-     *
-     * This is not a generous ceiling and must not be, because it is not really a limit on
-     * headers — it is what a listing reads *per attachment*. HeaderPrefixSize is built from
-     * it, so at 64 KiB, drawing an item with eight attachments read half a megabyte to
-     * render eight rows, and the KDoc's promise of "a few kilobytes each" was false by a
-     * factor of sixteen.
-     */
+    /** A listing reads this much for every attachment, so it stays small. */
     public const val MaxHeaderSize: Int = 16 * 1024
 
-    /**
-     * Magic, container, identifier and wrapped key: everything before the first record, and all
-     * that [identify] reads and [rewrap] changes.
-     */
+    /** Everything before the first record: all that [identify] reads and [rewrap] changes. */
     public const val PrefixSize: Int = 4 + 1 + IdSize + 60
 
-    /** Enough of a file to be certain the header is included. */
-    public const val HeaderPrefixSize: Int = PrefixSize + 4 + AesGcm.NonceSize + MaxHeaderSize
+    /** Enough of a file to hold the whole header. */
+    public const val HeaderPrefixSize: Int = PrefixSize + 4 + AesGcm.NonceSize + MaxHeaderSize + AesGcm.TagSize
 
     private val KeyContext = "passmanager.blob-key.v2".encodeToByteArray()
     private val HeaderContext = "passmanager.blob.header.v2".encodeToByteArray()
@@ -90,11 +52,7 @@ public object PmBlob {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
-    /**
-     * Seals an attachment. Returns the whole file; the caller decides where it goes.
-     *
-     * Neither [vaultKey] nor [content] is destroyed here.
-     */
+    /** Returns the whole file. [vaultKey] and [content] stay the caller's to erase. */
     public fun create(
         vaultKey: Secret,
         id: BlobId,
@@ -141,14 +99,7 @@ public object PmBlob {
         }
     }
 
-    /**
-     * Reads the details without decrypting the attachment itself.
-     *
-     * [bytes] may be a prefix of the file — [HeaderPrefixSize] is always enough. This is what
-     * lets a list of an item's attachments cost [MaxHeaderSize] each rather than the whole of
-     * every one of them, which is the difference between reading kilobytes to draw a row and
-     * reading megabytes.
-     */
+    /** [bytes] may be a prefix of the file; [HeaderPrefixSize] is always enough. */
     public fun readHeader(vaultKey: Secret, bytes: ByteArray): BlobHeader? {
         val id = identify(bytes) ?: return null
         val record = record(bytes, PrefixSize) ?: return null
@@ -167,7 +118,7 @@ public object PmBlob {
         }
     }
 
-    /** Decrypts the attachment. The caller owns the result and must destroy it. */
+    /** The caller erases the result. */
     public fun readContent(vaultKey: Secret, bytes: ByteArray): Secret? {
         val id = identify(bytes) ?: return null
         val headerRecord = record(bytes, PrefixSize) ?: return null
@@ -178,22 +129,12 @@ public object PmBlob {
     }
 
     /**
-     * The same attachment, opened by a different vault key.
+     * The same attachment under a different vault key; only the 60 bytes of its wrapped key change.
      *
-     * Sixty bytes change and the attachment itself is not touched. That is the whole payoff
-     * of wrapping the blob's key rather than deriving it: moving a five-megabyte scan into an
-     * export costs one AES block, not a re-encryption, and the header and content stay
-     * sealed under the key they were sealed under when they were written.
+     * The id stays: it is the associated data of both records, and an import knows an attachment by it.
+     * [bytes] may be only the first [PrefixSize] of the file; the result then replaces just those.
      *
-     * The identifier is preserved deliberately. It is the associated data of both records, so
-     * changing it would invalidate them — and it is what lets an import recognise an
-     * attachment it already has rather than storing a second copy.
-     *
-     * [bytes] may be only the file's first [PrefixSize]; then so is the result, and it takes their
-     * place in the file.
-     *
-     * Null when [fromVaultKey] does not open this attachment, which is the same answer as
-     * for a file that has been tampered with.
+     * Null when [fromVaultKey] does not open it, or the file was tampered with.
      */
     public fun rewrap(fromVaultKey: Secret, toVaultKey: Secret, bytes: ByteArray): ByteArray? {
         val id = identify(bytes) ?: return null
@@ -208,7 +149,7 @@ public object PmBlob {
         }
     }
 
-    /** The identifier, readable without any key — it is the filename. */
+    /** Needs no key: the id is also the file's name. */
     public fun identify(bytes: ByteArray): BlobId? {
         if (!bytes.has(0, PrefixSize)) return null
         for (i in Magic.indices) if (bytes[i] != Magic[i]) return null
@@ -216,10 +157,7 @@ public object PmBlob {
         return BlobId(bytes.copyOfRange(5, 5 + IdSize))
     }
 
-    /**
-     * Per-attachment domain separation. Two attachments under one vault key derive different
-     * wrapping keys, so a header sealed for one can never be opened as another's.
-     */
+    /** The id makes the key differ per attachment, so one cannot be opened as another. */
     private fun wrappingKey(vaultKey: Secret, id: BlobId): Secret =
         hkdfSha256(vaultKey, ByteArray(0), KeyContext + id.bytes, AesGcm.KeySize)
 
@@ -250,11 +188,8 @@ public object PmBlob {
 }
 
 /**
- * An attachment's identifier: sixteen random bytes, and the name of its file.
- *
- * Random rather than a hash of the contents. A content hash would make two items holding the
- * same file share an identifier, so anyone who could see the directory would learn that they
- * match — and the filename is the one thing about an attachment that is not encrypted.
+ * Sixteen random bytes, also the file's name. Not a hash of the content, which would show anyone
+ * who can list the directory that two files are equal.
  */
 public class BlobId(public val bytes: ByteArray) {
 
@@ -295,27 +230,15 @@ public class BlobId(public val bytes: ByteArray) {
     }
 }
 
-/**
- * What an attachment is, other than its bytes. All of it inside the seal.
- *
- * Nothing here sits beside the file in the clear. A plaintext name and size would hand
- * anyone with the directory the item-to-attachment graph and the exact size of every file,
- * which is the disclosure the container's design exists to remove.
- */
+/** All of it is sealed: outside, it would show which item owns which file and how large it is. */
 @Serializable
 public data class BlobHeader(
-    /** The item this belongs to. Inside the seal, which is why it cannot be in the tag. */
     public val itemId: ItemId,
     public val filename: String = "",
     public val mimeType: String = "",
-    /** The real size, so a list can be drawn without decrypting the content. */
+    /** The content's size in bytes, known without decrypting it. */
     public val size: Long = 0,
     public val createdAt: Long = 0,
-    /**
-     * A small preview, sealed with everything else.
-     *
-     * Base64 rather than raw bytes because the header is JSON; a thumbnail is a few
-     * kilobytes, so the third it adds is not worth a second encoding for the body to learn.
-     */
+    /** Base64. */
     public val thumbnail: String? = null,
 )

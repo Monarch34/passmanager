@@ -1,23 +1,13 @@
 package com.passmanager.domain.item
 
-/**
- * An account number written as an IBAN (ISO 13616): two letters for the country, two check
- * digits, then the country's own account number.
- *
- * Nothing here decides what may be saved. An account number is whatever the bank calls one, and
- * most of the world's are not IBANs.
- */
+/** ISO 13616. Only for display and warnings: most of the world's account numbers are not IBANs. */
 public object Iban {
 
-    /**
-     * [value] in groups of four, as a bank prints an IBAN, from its first four characters on, so
-     * that it is grouped while it is typed. Anything else is returned as it is, and so is a number
-     * that already has spaces of its own.
-     */
+    /** Groups of four, also while typing. Anything else, or with spaces already, is returned as it is. */
     public fun spaced(value: String): String =
         if (startsLikeOne(value) && value.all(::isPlain)) value.chunked(4).joinToString(" ") else value
 
-    /** Whether [value] is an IBAN whose check digits say that a character is wrong or missing. */
+    /** False for anything that is not an IBAN. */
     public fun isMistyped(value: String): Boolean {
         val iban = value.filterNot { it.isWhitespace() }
         if (iban.length !in Lengths || !startsLikeOne(iban) || !iban.all(::isPlain)) return false
@@ -33,6 +23,5 @@ public object Iban {
 
     private fun isPlain(c: Char) = c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z'
 
-    /** The shortest and the longest any country has. */
     private val Lengths = 15..34
 }

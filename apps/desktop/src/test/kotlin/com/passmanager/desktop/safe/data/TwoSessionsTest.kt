@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Two sessions on one data directory, as two windows would have, each saving from its own thread. */
+/** As two windows would have. */
 class TwoSessionsTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)

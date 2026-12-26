@@ -17,40 +17,20 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
 
 /**
- * Finds the network the desktop is on, and opens sockets on that network and no other.
- *
- * `INTERNET` cannot be narrowed to the local network by Android, so the narrowing is done
- * here. A socket is only ever opened
- *
- * - on a Wi-Fi or Ethernet [Network] that is **not a VPN** — never cellular, never a tunnel;
- * - **bound to that network** (`Network.socketFactory`), so the routing table cannot send it
- *   anywhere else: with a VPN up, an unbound socket to a private address leaves through the
- *   tunnel, and pairing then either fails for no visible reason or reaches a different
- *   192.168.1.20 on somebody else's network;
- * - to an address that is **on-link** with one of that network's own addresses ([LinkRoute]).
- *
- * None of this is what keeps the session confidential — the Noise handshake does that on any
- * path. It is what keeps the feature from being a way to make this phone open connections
- * to places the owner never meant.
- *
- * Looking a network up is what needs `ACCESS_NETWORK_STATE`, a normal permission granted at
- * install with no prompt. Without it there is no `Network` object to bind to, and the second
- * guarantee above cannot be had at all.
+ * Opens sockets to the desktop, which Android's `INTERNET` cannot confine to the local network: only on a
+ * Wi-Fi or Ethernet [Network] that is not a VPN, only to an address on-link there ([LinkRoute]), and bound to
+ * that network. Unbound, a socket to a private address would go through a VPN that is up, and might reach
+ * somebody else's 192.168.1.20.
  */
 internal class LinkNetwork(context: Context) {
 
-    /** Where to dial and the network to dial it on. */
     class Route(val address: InetAddress, val network: Network)
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
     /**
-     * A route to the first of [addresses] this phone is on-link with, or null if no Wi-Fi or
-     * Ethernet network offers one within [timeoutMs]. Blocks; call it off the main thread.
-     *
-     * A callback rather than `allNetworks`, which is deprecated: registering delivers every
-     * matching network's link properties straight away, and the wait covers the case where
-     * Wi-Fi is still coming up because the user just turned it on to do this.
+     * Null if no Wi-Fi or Ethernet network is on-link with one of [addresses] within [timeoutMs], which
+     * leaves time for Wi-Fi that was just turned on. Blocks.
      */
     fun routeTo(addresses: List<String>, timeoutMs: Long = SearchMs): Route? {
         val manager = connectivity ?: return null
@@ -83,13 +63,13 @@ internal class LinkNetwork(context: Context) {
         return found.get()
     }
 
-    /** Dials [port] on the first of [addresses] this phone is on-link with, on that network. Blocks, as [routeTo] does. */
+    /** Blocks, as [routeTo] does. */
     fun dial(addresses: List<String>, port: Int): Dialled {
         val route = routeTo(addresses) ?: return Dialled.Failed.NoAnswer
         return connect(route.network.socketFactory, InetSocketAddress(route.address, port))
     }
 
-    /** The request filters already; this is the same condition checked on the object in hand. */
+    /** What [Request] filters by, checked again on the network in hand. */
     private fun isLocalAndNotVpn(manager: ConnectivityManager, network: Network): Boolean {
         val capabilities = manager.getNetworkCapabilities(network) ?: return false
         val local = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
@@ -100,7 +80,7 @@ internal class LinkNetwork(context: Context) {
     }
 
     companion object {
-        /** Connects to [address] with a socket from [sockets], the factory that binds each one to its network. */
+        /** [sockets] has to be the factory that binds each socket to its network. */
         fun connect(sockets: SocketFactory, address: InetSocketAddress): Dialled {
             val socket = try {
                 sockets.createSocket()
@@ -109,7 +89,6 @@ internal class LinkNetwork(context: Context) {
             }
             return try {
                 socket.tcpNoDelay = true
-                socket.soTimeout = ReadTimeoutMs
                 socket.connect(address, ConnectMs)
                 Dialled.Connected(socket)
             } catch (refused: IOException) {
@@ -122,36 +101,18 @@ internal class LinkNetwork(context: Context) {
         }
 
         /**
-         * The number Android refused with. No public call says what a VPN forbids; two numbers
-         * do, each with one meaning in Android's network daemon at the step it is read at:
-         *
-         * - `EPERM` at the binding: a VPN applications may not go around holds this one's traffic.
-         * - `EACCES` at the connection: "Block connections without VPN" is on, and this
-         *   application is outside the VPN because the VPN is off or leaves it out.
-         *
-         * A computer that is off, away or not listening gives other numbers, and a missing
-         * local network permission gives none: that connection only times out.
+         * What Android refused with, the only sign of a VPN in the way: `EPERM` at the binding when
+         * applications may not go around it, `EACCES` at the connection when "Block connections without VPN"
+         * is on. A missing local network permission gives neither; that connection times out.
          */
         private fun IOException.errno(): Int? = (cause as? ErrnoException)?.errno
 
-        /** Long enough for Wi-Fi that was switched on a moment ago; short enough to wait through. */
         const val SearchMs = 3_000L
 
-        /** One hop on a LAN answers in milliseconds; five seconds is a sleeping laptop's Wi-Fi. */
+        /** For a sleeping laptop's Wi-Fi. */
         const val ConnectMs = 5_000
 
-        /**
-         * The desktop pings every 10 seconds (`LinkSettings.heartbeatMs`) and the phone
-         * schedules nothing of its own (ADR-0001, 4.5): a read that waits through several
-         * missed pings means the desktop is gone, and the read failing is how the phone finds out.
-         */
-        const val ReadTimeoutMs = 75_000
-
-        /**
-         * Wi-Fi or Ethernet, and not a VPN. `NOT_VPN` is already in a fresh builder; it is
-         * stated because it is the point. `INTERNET` is removed because a network with no way
-         * out — a travel router, an isolated lab — is still the network the desktop is on.
-         */
+        /** Without `INTERNET`: a network with no way out may still be the one the desktop is on. */
         private val Request: NetworkRequest = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)

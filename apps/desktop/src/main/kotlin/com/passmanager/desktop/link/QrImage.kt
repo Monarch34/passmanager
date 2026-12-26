@@ -22,32 +22,20 @@ import com.google.zxing.qrcode.encoder.Encoder
 import java.awt.image.BufferedImage
 
 /**
- * The QR the phone scans, drawn in plain black on plain white.
- *
- * Always those two colours, whatever the theme: a scanner wants contrast, not a palette, and
- * a QR tinted to match a dark window is the one that fails at arm's length. Error correction
- * level M is the level the 1.x line used and what a ~190-byte payload needs to stay readable
- * from a laptop screen with some glare.
- *
- * The white border is the standard's four modules and is drawn by the encoder, as part of the
- * code, rather than approximated with padding around it. A scanner finds the three corner
- * marks by the light-dark rhythm that starts *outside* them; in a dark window a border of two
- * modules leaves that rhythm starting on the window's own near-black, and the phone then
- * needs several frames for what should take one.
+ * Always black on white, whatever the theme: a tinted code scans badly. The four-module white border belongs to the
+ * code; in a dark window a scanner needs it to find the corners.
  */
 @Composable
 fun QrCode(text: String, size: Dp, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val pixels = with(density) { size.roundToPx() }.coerceIn(64, 2048)
-    // Keyed on the pixel size, not the dp size: a drag to a 200 % monitor re-renders the
-    // modules instead of scaling a raster and blurring their edges.
+    // Keyed on pixels: on a denser screen the code is drawn anew, not scaled and blurred.
     val bitmap = remember(text, pixels) { renderQr(text, pixels) }
     Image(
         bitmap = bitmap,
         contentDescription = "QR code to scan with the phone",
         contentScale = ContentScale.FillBounds,
-        // Nearest neighbour: a module's edge stays an edge when the bitmap is stretched the
-        // last few pixels to the pane's size, instead of becoming a grey ramp.
+        // Keeps the modules' edges sharp when stretched.
         filterQuality = FilterQuality.None,
         modifier = modifier
             .size(size)
@@ -56,15 +44,7 @@ fun QrCode(text: String, size: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * Draws the code with a whole number of pixels to every module, as large as [pixels] allows.
- *
- * ZXing's own writer would do the same and then centre the result in a bitmap of exactly the
- * size asked for, which at most sizes leaves a band of spare white around it — a sixth of the
- * width, at the size the pairing pane uses. Here the bitmap is exactly the code and its quiet
- * zone, and the pane stretches it to fit without smoothing, so every module the screen can
- * afford goes to the phone's camera.
- */
+/** A whole number of pixels to a module. Not ZXing's writer, which pads the bitmap with extra white. */
 internal fun renderQr(text: String, pixels: Int): ImageBitmap {
     val hints = mapOf(
         EncodeHintType.CHARACTER_SET to "UTF-8",

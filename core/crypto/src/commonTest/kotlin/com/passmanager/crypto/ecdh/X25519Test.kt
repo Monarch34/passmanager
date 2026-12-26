@@ -8,15 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * X25519 against RFC 7748's own vectors, on every target.
- *
- * The two §5.2 single-shot vectors, the iterated vector (which exercises the clamping and
- * the high-bit mask on inputs the function itself produced), and the §6.1 Diffie–Hellman
- * exchange. Passing these on three targets is what makes a phone and a desktop agree on a
- * shared secret; the JVM additionally compares against the platform's own `XDH` in
- * `X25519DifferentialTest`.
- */
 class X25519Test {
 
     @Test
@@ -41,11 +32,7 @@ class X25519Test {
         )
     }
 
-    /**
-     * §5.2's iterated vector: k = u = 9, then repeatedly k, u = X25519(k, u), k. One
-     * iteration and a thousand; the million-iteration value is checked only when the
-     * `X25519_LONG_VECTOR` property asks for it, because it takes minutes on a phone.
-     */
+    /** §5.2: k = u = 9, then k, u = X25519(k, u), k. */
     @Test
     fun `R-CRYPTO-01 RFC 7748 iterated vector`() {
         var k = hex("0900000000000000000000000000000000000000000000000000000000000000")
@@ -71,10 +58,6 @@ class X25519Test {
         assertEquals(expected, assertNotNull(X25519.sharedSecret(bob, alicePublic)).toByteArray().toHex())
     }
 
-    /**
-     * The small-order points of Curve25519 map every scalar to zero. RFC 7748 lets an
-     * implementation check; this one must, and reports it the same way as any failure.
-     */
     @Test
     fun `small-order and zero inputs are refused`() {
         val key = Secret.of(hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"))

@@ -24,13 +24,7 @@ import com.passmanager.design.Metrics
 import com.passmanager.design.Palette
 import com.passmanager.design.TypeScale
 
-// ── Colour ──────────────────────────────────────────────────────────────────
-//
-// Every value comes from [Palette], the token object the phone's theme was written from, so
-// the desktop and the phone cannot drift apart. Nothing here is a literal.
-//
-// Desktop LCD panels render darker than a phone's OLED, so the canvas tones take the `_LIFTED`
-// variants where the palette defines one and the shared token otherwise.
+// `_LIFTED` where the palette has one: desktop LCD panels render dark tones darker than a phone's OLED.
 
 private val DarkColors = darkColorScheme(
     primary = Color(Palette.DARK_PRIMARY),
@@ -106,11 +100,7 @@ private val LightColors = lightColorScheme(
     surfaceContainerHighest = Color(Palette.LIGHT_SURFACE_CONTAINER_HIGHEST),
 )
 
-// ── Type ────────────────────────────────────────────────────────────────────
-
-// The same four files the phone carries, named from the same table, so neither package can be
-// updated without the other. `runCatching` stays: a desktop jar repacked without its resources
-// should still open the vault in the platform's own face rather than refuse to start.
+// `runCatching`: a jar repacked without its fonts should still open the vault, in the platform's own face.
 private val InterFamily: FontFamily = runCatching {
     FontFamily(
         Font(resource = "fonts/${Bundled.REGULAR.desktop}", weight = FontWeight.Normal),
@@ -128,8 +118,6 @@ private fun style(scale: TypeScale.Style) = TextStyle(
     letterSpacing = (scale.letterSpacingCentiSp / 100f).sp,
 )
 
-// The phone's scale for the large roles and the desktop's own for everything read at length;
-// TypeScale.Desktop says why the two differ.
 private val AppTypography = Typography(
     displayLarge = style(TypeScale.displayLarge),
     displayMedium = style(TypeScale.displayMedium),
@@ -148,14 +136,7 @@ private val AppTypography = Typography(
     labelSmall = style(TypeScale.Desktop.labelSmall),
 )
 
-/**
- * Anything read character by character — a password, a pairing code, a card number, a SAS — in
- * the platform's monospace and left to right whatever the system language is.
- *
- * The phone declares the same two styles from the same rows of [TypeScale] — this one a step
- * smaller, like the rest of the desktop's body text — so a value the owner reads off one screen
- * and types into the other keeps its shape on the way.
- */
+/** For what is read character by character. Left to right whatever the system language is. */
 val CodeStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = TypeScale.Desktop.code.sizeSp.sp,
@@ -164,13 +145,10 @@ val CodeStyle = TextStyle(
     textDirection = TextDirection.Ltr,
 )
 
-/** What keeps a secret back in the field it is typed in, one for each character. */
+/** Drawn in a field for each character of a hidden secret. */
 const val HiddenMark = '●'
 
-/**
- * A row of [HiddenMark]s, each as large as a dot that keeps a secret back on its entry's page
- * ([Metrics.Mask]); the platform's monospace draws a bullet half that size.
- */
+/** Sized so that a [HiddenMark] is as large as a dot on an entry's page ([Metrics.Mask]). */
 val HiddenStyle = CodeStyle.copy(
     fontFamily = InterFamily,
     fontSize = 10.7.sp,
@@ -179,7 +157,7 @@ val HiddenStyle = CodeStyle.copy(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
-/** [CodeStyle] at the size a pairing code is read across a desk. */
+/** For a pairing code. */
 val CodeLargeStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = TypeScale.codeLarge.sizeSp.sp,
@@ -189,8 +167,6 @@ val CodeLargeStyle = TextStyle(
     textDirection = TextDirection.Ltr,
 )
 
-// ── Shape ───────────────────────────────────────────────────────────────────
-
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(Metrics.Radius.CHIP.dp),
     small = RoundedCornerShape(Metrics.Radius.FIELD.dp),
@@ -199,27 +175,16 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(Metrics.Radius.SHEET.dp),
 )
 
-// The sizes the design speaks in. A screen that wants "the card radius" says so rather than
-// reaching for whichever Material role happens to equal it today.
-
-/** The grouped block every screen builds its content out of. */
 val CardShape = RoundedCornerShape(Metrics.Radius.CARD.dp)
 
-/** Tighter than a card, so a field inside one still reads as a field. */
 val FieldShape = RoundedCornerShape(Metrics.Radius.FIELD.dp)
 
-/** Anything whose ends are fully round, such as the strength meter's bars. */
 val PillShape = RoundedCornerShape(Metrics.Radius.PILL.dp)
 val ButtonShape = RoundedCornerShape(Metrics.Radius.BUTTON.dp)
 
-/** Category filter chips — square-ish, so they do not compete with the pill buttons. */
 val ChipShape = RoundedCornerShape(Metrics.Radius.CHIP.dp)
 
-/**
- * The 48dp minimum Material keeps around every control is a finger's reach. A pointer needs the
- * control itself, and the invisible margin made every gap between two buttons 8dp wider than the
- * spacing scale says, so the window turns it off: a control is as big as it looks.
- */
+/** No minimum control size: Material's 48dp is for fingers, and its invisible margin would widen every gap. */
 @Composable
 fun PassManagerDesktopTheme(dark: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(

@@ -11,7 +11,7 @@ class ShieldArtTest {
         assertEquals(listOf(16, 24, 32, 48, 64, 128, 256), appIcons().map { it.width })
     }
 
-    /** The circuit lines, the ring and both halves have a colour each; a part left out takes its own away. */
+    /** Every part has a colour of its own, so a missing part is a missing colour. */
     @Test
     fun `R-DESKTOP-16 the mark holds every part of the phone's drawing`() {
         val icon = appIcons().last()

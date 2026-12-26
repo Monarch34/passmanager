@@ -50,15 +50,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 import kotlin.test.Test
 
-/**
- * Every shared component in every state it can be drawn in, side by side, in both themes.
- *
- * A screen shows a component in the one state that screen happened to be in. A field that is
- * only ever drawn empty has never been seen with an error under it; a disabled button nobody
- * drew is a disabled button nobody checked against the enabled one. These two pages are where
- * the states are compared with each other rather than remembered, and where every state is read
- * the way a screen reader reads it.
- */
+/** Every shared component in every state side by side, so that the states can be compared. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -142,10 +134,7 @@ class ComponentSheetRenderTest {
         SemanticsAudit.assertAccessible("sheet-drawn") { DrawnPasswords() }
     }
 
-    /**
-     * The generator's well at fixed lengths: one line, and the lengths that wrap. The generator
-     * itself draws a new password every time, so this is where a wrap is seen the same way twice.
-     */
+    /** At fixed lengths, because the generator draws a new password every time. */
     @Composable
     private fun DrawnPasswords() {
         Page {
@@ -213,8 +202,7 @@ class ComponentSheetRenderTest {
     }
 }
 
-// Written with "!" and "-" where the text layout would rather break a line, and runs without
-// any, so that a line cut by the layout instead of by count shows up here.
+// With "!" and "-", where the text layout would rather break a line, so that a cut by the layout shows.
 private val DrawnSamples = listOf(
     "T)~[Wi/pIiAmvY%4w3vM",
     "/e^]x<*!qqU-!7CsUlHXa9#kLm2Qw",

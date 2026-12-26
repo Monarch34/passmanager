@@ -6,29 +6,20 @@ import androidx.compose.runtime.setValue
 import com.passmanager.desktop.safe.items.EditableFields
 import com.passmanager.domain.item.VaultItem
 
-/** Where the local safe's window is, beside its list. */
 sealed interface SafeRoute {
     data object Nothing : SafeRoute
     data class Detail(val id: String) : SafeRoute
 
-    /**
-     * The editor and what is typed into it. Held here and not by the pane, which is gone while the
-     * window shows the settings or the phone, and is another one when the window is made wider.
-     */
+    /** Held here, not by the pane, which is rebuilt when the window is resized or shows the settings or the phone. */
     class Edit(existing: VaultItem?) : SafeRoute {
         val fields = EditableFields(existing)
 
-        /** Where the owner was going, while they are asked whether to let go of what they typed. */
+        /** Where the owner was going, while they are asked whether to discard what they typed. */
         var leaving by mutableStateOf<(() -> Unit)?>(null)
     }
 }
 
-/**
- * Where the owner is in the open safe. Locking it forgets that, and with it what was being typed.
- *
- * [history] is a stack of entries opened *from* another entry — a bank opens its cards — so
- * that going back from a card reached that way returns to the bank rather than to nothing.
- */
+/** [history] holds entries opened from another entry, so that going back from a bank's card returns to the bank. */
 class SafeNavigation {
     var route by mutableStateOf<SafeRoute>(SafeRoute.Nothing)
 
@@ -43,7 +34,7 @@ class SafeNavigation {
             SafeRoute.Nothing -> null
         }
 
-    /** Whether the window is still at [place], for work that ends after the owner may have gone elsewhere. */
+    /** For work that ends after the owner may have gone elsewhere. */
     fun isAt(place: SafeRoute): Boolean = route == place
 
     fun open(id: String) {
@@ -66,10 +57,7 @@ class SafeNavigation {
         }
     }
 
-    /**
-     * A backup was restored: an editor nothing was typed into may show what is no longer so, and
-     * gives way to the entry's page.
-     */
+    /** After a restore an untouched editor may show old values, so it gives way to the entry's page. */
     fun restored() {
         val fields = (route as? SafeRoute.Edit)?.fields ?: return
         if (fields.existing != null && !fields.changed) route = SafeRoute.Detail(fields.id.value)

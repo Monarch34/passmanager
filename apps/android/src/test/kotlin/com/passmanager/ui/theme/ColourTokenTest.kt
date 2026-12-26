@@ -17,17 +17,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The colours Android needs before Compose exists, kept equal to the tokens.
- *
- * Three things are drawn by the platform and not by this application: the window at cold start,
- * the launcher icon, and the splash Android 12 puts between them. All three are resources, and a
- * resource file cannot read a Kotlin constant — so `res/values/colors.xml` is a hand-kept copy of
- * [Palette] and [LogoPalette], and this test is what keeps the hand honest. A drift here does not
- * crash anything; it shows up as a seam, a flash of the wrong canvas when the application opens,
- * or an icon whose plate no longer matches the shield inside the application.
- *
- * The release values are read out of `src/main/res`, not out of the running resources, because a
- * unit test runs the debug variant and the debug variant deliberately overrides the plate.
+ * `res/values/colors.xml` is a hand-kept copy of [Palette] and [LogoPalette]. It is read as a file, because a
+ * unit test runs the debug variant, which overrides the plate.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
@@ -56,12 +47,6 @@ class ColourTokenTest {
         assertEquals(Palette.LIGHT_PRIMARY_CONTAINER, main.getValue("logo_plate"))
     }
 
-    /**
-     * The debug build repaints its launcher icon so that two shields on one home screen can be
-     * told apart. The mark inside the application is not part of that: the screens this
-     * repository reviews are drawn by a debug build, and they have to be the screens a release
-     * shows.
-     */
     @Test
     fun `no variant repaints the mark inside the application`() {
         val resources = RuntimeEnvironment.getApplication().resources
@@ -81,12 +66,7 @@ class ColourTokenTest {
         assertEquals(LogoPalette.CIRCUIT_RIGHT, main.getValue("logo_circuit_right"))
     }
 
-    /**
-     * Whatever plate a variant ships — the mint, or the debug build's amber — the shield has to
-     * stay readable on it. The art is fixed light-scheme colour and does not adapt, so this is a
-     * property of the plate alone, and it is the reason the plate is not simply the running
-     * scheme's `primaryContainer`: on the dark scheme's, the outer shield measures 1.22:1.
-     */
+    /** The shield's colours are fixed, so a plate that followed the theme would hide it. */
     @Test
     fun `this variant's plate keeps the shield legible`() {
         val plate = RuntimeEnvironment.getApplication().resources

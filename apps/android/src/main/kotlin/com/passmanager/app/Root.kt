@@ -60,10 +60,7 @@ import com.passmanager.ui.screens.GeneratorScreen
 import com.passmanager.unlock.CreateVaultScreen
 import com.passmanager.unlock.LockScreen
 
-/**
- * Navigation (ADR-0005 M6): which screen is drawn, and the one holder each is given. The only
- * composable that sees [AppModel]; every screen below it takes its own feature's holder.
- */
+/** Which screen is drawn, and the one holder each is given (ADR-0005). The only composable that sees [AppModel]. */
 @Composable
 internal fun Root(model: AppModel = viewModel()) {
     when (model.phase) {
@@ -73,20 +70,11 @@ internal fun Root(model: AppModel = viewModel()) {
     }
 }
 
-/**
- * The open vault: one screen at a time, and one answer to Back.
- *
- * Where the owner is lives in the view model rather than here, so that a rotation does not
- * throw them out of an entry and so that locking can clear it in the same breath as the key.
- * This composable only reads it.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Unlocked(model: AppModel) {
-    // The single Back in the application. Disabled on the whole list, where the system's own
-    // meaning — leave the application — is the right one, and leaving locks the vault. A list
-    // narrowed by a search or a kind is made whole first (R-FLOW-16), but not from under the
-    // keyboard: Back there puts the keyboard away, to see what was found.
+    // A narrowed list is made whole first (R-FLOW-16), but not under the keyboard: Back puts that away.
+    // On the whole list Back is the system's: it leaves the application, which locks the vault.
     val focus = LocalFocusManager.current
     BackHandler(enabled = model.canGoBack || (model.itemsModel.search.isNarrowed && !WindowInsets.isImeVisible)) {
         if (!model.back()) {
@@ -95,14 +83,10 @@ private fun Unlocked(model: AppModel) {
         }
     }
 
-    // Remembered out here, above the switch, so that opening an entry and coming back returns
-    // to where the list was rather than to its top. Inside the list it would be a new state
-    // every time the route changed, which is what the owner would feel as "it jumped".
+    // Above the route switch, so that coming back from an entry returns to where the list was.
     val list = rememberLazyListState()
 
-    // Also here, and deliberately not above this function: a line saying a password has been
-    // copied must not survive the vault being locked, and the surest way to arrange that is
-    // for the thing that shows it to leave the composition when the phase does.
+    // Inside the unlocked phase, so that a line about a copied password goes when the vault locks.
     val notices = rememberNotices()
 
     val still = rememberReducedMotion()
@@ -113,9 +97,6 @@ private fun Unlocked(model: AppModel) {
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val route = model.route
-    // Wide enough for the list and an entry side by side, as on a tablet. The list then stays
-    // where it is and only the pane beside it changes; the screens that are not about one entry
-    // still take the whole window.
     val twoPane = maxWidth >= Metrics.Layout.EXPANDED.dp
     if (twoPane && route.isPaned) {
         // Each pane clears only the edge of the phone it lies along.
@@ -148,8 +129,7 @@ private fun Unlocked(model: AppModel) {
             }
         }
     } else {
-        // One screen fades out as the next fades in. Each route is a screen of its own: what was
-        // shown or scrolled in one entry or form is not carried to the next.
+        // Each route is composed anew: what was shown in one entry is not carried to the next.
         AnimatedContent(
             targetState = route,
             transitionSpec = { routeChange(still) },
@@ -170,16 +150,13 @@ private fun Unlocked(model: AppModel) {
 
     ConnectedPhone(model.pairing)
 
-    // Last, so it is drawn over whichever screen the request found the owner on — and outside
-    // the notice host, so that nothing can be drawn over the approval itself.
+    // Last, so that nothing is drawn over the approval.
     ApprovalSheet(model.pairing)
 }
 
-/** Whether a route is about the vault's entries, and so shares a wide window with the list. */
 private val Route.isPaned: Boolean
     get() = this == Route.Vault || this is Route.Entry || this is Route.Editor
 
-/** One route's screen, wherever it is drawn: the whole window, or the pane beside the list. */
 @Composable
 private fun RouteContent(route: Route, model: AppModel, list: LazyListState) {
     when (route) {
@@ -193,11 +170,8 @@ private fun RouteContent(route: Route, model: AppModel, list: LazyListState) {
         is Route.Entry -> {
             val item = model.itemsModel.item(route.id)
             if (item == null) {
-                // The entry was deleted, here or by an import. Nothing to show, so the stack
-                // unwinds — in an effect, because composition must not have side effects, and
-                // only while this really is where the owner is: a screen on its way out is
-                // still composed for the length of the fade, and would otherwise pop the stack
-                // a second time on its way off the screen.
+                // Deleted meanwhile. Only while this is the current route: a screen fading out is still
+                // composed, and would pop the stack a second time.
                 LaunchedEffect(route.id) { if (model.route == route) model.back() }
             } else {
                 ItemDetailScreen(
@@ -213,7 +187,7 @@ private fun RouteContent(route: Route, model: AppModel, list: LazyListState) {
 
         is Route.Editor -> AddEditItemScreen(
             model = model.itemsModel,
-            existing = route.id?.let(model.itemsModel::item),
+            existing = route.id?.let(model.itemsModel::toEdit),
             onDone = { model.back() },
             startAs = route.startAs,
             forBank = route.forBank,
@@ -234,7 +208,6 @@ private fun RouteContent(route: Route, model: AppModel, list: LazyListState) {
     }
 }
 
-/** The pane beside the list before an entry is chosen: where it will appear, said once. */
 @Composable
 internal fun NothingOpen() {
     Box(Modifier.fillMaxSize().statusBarsPadding().sidesPadding(), contentAlignment = Alignment.Center) {
@@ -246,7 +219,6 @@ internal fun NothingOpen() {
     }
 }
 
-/** Where the list's drawer and bottom actions lead. */
 private fun shellActions(model: AppModel) = ShellActions(
     onEntry = { model.open(Route.Entry(it.id.value)) },
     onAdd = { model.open(Route.Editor(null, title = it)) },
@@ -260,7 +232,6 @@ private fun shellActions(model: AppModel) = ShellActions(
     },
 )
 
-/** The desktop link's banner on the list, drawn from the pairing feature's own state. */
 internal fun desktopSlot(pairing: PairingModel, onOpen: () -> Unit) = DesktopSlot(
     live = pairing.isLive,
     connected = pairing.isConnected,

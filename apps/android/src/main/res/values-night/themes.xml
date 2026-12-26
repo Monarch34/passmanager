@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The same theme on the dark canvas, and a dark parent so the platform's own widgets — the
-         ones a system dialog puts over this window — are dark too. -->
     <style name="Theme.PassManager" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_background_dark</item>
         <item name="android:colorBackground">@color/window_background_dark</item>

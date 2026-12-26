@@ -22,16 +22,12 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * The phone's logos, through the real model and the bundle the APK carries: the matching
- * itself is proven in core/design, what is proven here is which field of an entry the phone
- * offers it and what a lock leaves behind.
- */
+/** Which field of an entry the phone matches a logo by. The matching itself is tested in core/design. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class BrandMarksTest {
 
-    /** Immediate dispatchers: the unlock and the matching are done before the next line. */
+    /** With an immediate dispatcher, so all of it is done on return. */
     private fun open(payload: ItemPayload): Pair<AppModel, ItemId> {
         val model = AppModel(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined)
         model.create("correct horse battery staple")

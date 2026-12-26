@@ -8,9 +8,8 @@ import android.provider.Settings
 import android.view.autofill.AutofillManager
 
 /**
- * Whether pages in Chrome are filled from PassManager. Two switches decide: which autofill service
- * Android uses, and whether Chrome uses that one or Google's. Neither can be turned from here, only
- * read, and shown on the page that holds it.
+ * Whether pages in Chrome are filled from PassManager: Android's choice of autofill service, and Chrome's
+ * own switch. Both can only be read here, not turned.
  */
 class AutofillSetting(private val context: Context) {
 
@@ -18,16 +17,12 @@ class AutofillSetting(private val context: Context) {
 
     val isSupported: Boolean get() = manager?.isAutofillSupported == true
 
-    /** Whether PassManager is the phone's autofill service. */
     val isOn: Boolean get() = manager?.hasEnabledAutofillServices() == true
 
-    /** The Chrome that is filled: under its name and signed by another key it is not. */
+    /** False for an application under Chrome's name that another key signed. */
     val hasChrome: Boolean get() = Browsers(context.packageManager).isKnown(ChromePackage)
 
-    /**
-     * What Chrome says of its own switch; null when it does not say. For the worker: it may have to
-     * start Chrome's process.
-     */
+    /** Null when Chrome does not say. For the worker: it may have to start Chrome's process. */
     fun chromeUsesIt(): Boolean? = try {
         // Unstable, or Android ends this process too when Chrome's dies with the answer open.
         context.contentResolver.acquireUnstableContentProviderClient(ChromeSwitch)?.use { chrome ->
@@ -42,13 +37,13 @@ class AutofillSetting(private val context: Context) {
             }
         }
     } catch (_: Exception) {
-        // Another application's code answers, and may throw anything. Each means the same: it did not say.
+        // Another application's code answers, and may throw anything: it did not say.
         null
     }
 
     /**
-     * Where PassManager is chosen, and once it is, where that is changed. Not the list both times:
-     * Android may answer at once, showing nothing, when the application that asks for it is chosen already.
+     * Another page once PassManager is chosen: Android may answer the request at once, showing nothing,
+     * when the application that asks is chosen already.
      */
     @SuppressLint("InlinedApi") // Before Android 14 nothing opens for it, which is said where it is opened.
     fun androidSettings(): Intent = Intent(

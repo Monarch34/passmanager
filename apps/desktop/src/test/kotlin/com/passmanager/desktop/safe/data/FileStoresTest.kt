@@ -96,11 +96,16 @@ class FileStoresTest {
     }
 
     @Test
+    fun `R-DESKTOP-49 on Windows the safe is outside AppData, which an uninstall empties`() {
+        assertEquals(File("home/PassManager"), AppDirectories.dataDirectory(os = "Windows 11", home = "home"))
+    }
+
+    @Test
     fun dataDirectoryHonoursTheOverride() {
         val previous = System.getProperty("passmanager.data")
         try {
             System.setProperty("passmanager.data", "/tmp/somewhere-else")
-            assertEquals("/tmp/somewhere-else", AppDirectories.dataDirectory().path)
+            assertEquals(File("/tmp/somewhere-else"), AppDirectories.dataDirectory())
         } finally {
             if (previous == null) System.clearProperty("passmanager.data") else System.setProperty("passmanager.data", previous)
         }

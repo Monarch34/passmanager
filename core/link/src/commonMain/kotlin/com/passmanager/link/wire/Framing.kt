@@ -1,20 +1,11 @@
 package com.passmanager.link.wire
 
-/**
- * The wire framing: a big-endian 16-bit length followed by that many bytes, which is the
- * Noise specification's own recommendation (§3) and the smallest thing that turns a byte
- * stream into messages.
- *
- * Every frame on the wire is a Noise message: a handshake message or a transport message
- * that is at least a 16-byte tag long. Anything shorter is not a frame that this protocol
- * can produce, and a reader that accepts it is a reader with a code path nobody tested.
- */
+/** A frame is a big-endian 16-bit length followed by that many bytes, which are one Noise message. */
 public object Framing {
 
-    /** The 16-bit length's ceiling, and therefore the largest Noise message. */
     public const val MaxFrame: Int = 65_535
 
-    /** A transport frame is at least a tag; a handshake frame is at least a key and a tag. */
+    /** An AEAD tag: no Noise message on this link is shorter. */
     public const val MinFrame: Int = 16
 
     public const val HeaderSize: Int = 2
@@ -29,15 +20,7 @@ public object Framing {
     }
 }
 
-/**
- * Reassembles frames from whatever a socket hands over: a frame may arrive in pieces, or
- * several may arrive at once.
- *
- * Bounded: the buffer never holds more than one incomplete frame, so a peer that announces
- * a length and stops cannot make the reader grow, and a malformed length poisons the reader
- * — every later call reports the same fault — because a stream that has desynchronised
- * once cannot be trusted to resynchronise.
- */
+/** Reassembles frames from a stream. After one malformed length every later [feed] is malformed too. */
 public class FrameReader {
 
     public sealed interface Outcome {
@@ -69,7 +52,6 @@ public class FrameReader {
         return Outcome.Frames(frames)
     }
 
-    /** Bytes waiting for the rest of their frame. */
     public val buffered: Int get() = pending.size
 
     public fun reset() {

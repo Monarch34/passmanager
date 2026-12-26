@@ -16,8 +16,7 @@ class VaultFileWritersTest {
     @Test
     fun `R-VAULT-08 vault file is always one whole version when two writers save at once`() {
         val dir = directory()
-        // Two stores on one directory, as two windows or two processes would have. Neither
-        // takes the lock: unique temporary names must hold even when a lock is bypassed.
+        // Neither store takes the lock: the temporary names must be unique even without it.
         val first = JvmVaultFileStore(dir)
         val second = JvmVaultFileStore(dir)
         val a = ByteArray(PayloadSize) { 1 }

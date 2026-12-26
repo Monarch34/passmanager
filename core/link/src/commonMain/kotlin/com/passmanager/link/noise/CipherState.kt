@@ -4,17 +4,8 @@ import com.passmanager.crypto.Secret
 import com.passmanager.crypto.aead.AesGcm
 
 /**
- * A Noise `CipherState` (revision 34, §5.1): one AES-256-GCM key and a counter.
- *
- * The nonce is never transmitted. It is the counter, encoded as the AESGCM section of the
- * specification says — 32 zero bits followed by the 64-bit counter, big-endian — so a frame
- * that arrives out of order, twice, or with one missing simply fails to authenticate. That
- * is the whole replay defence and it needs no bookkeeping beyond this integer.
- *
- * Bound at [MaxMessages] rather than at the specification's 2^64 − 1. NIST's counsel for
- * GCM under one key is a 2^32 ceiling on invocations, and a link session sends thousands of
- * frames, not billions; refusing past the ceiling costs nothing and turns a theoretical
- * limit into a line of code.
+ * A Noise `CipherState` (revision 34, §5.1). The nonce is never sent: it is a counter, so a frame that is replayed,
+ * reordered or missing fails to authenticate.
  */
 public class CipherState internal constructor() {
 
@@ -29,42 +20,31 @@ public class CipherState internal constructor() {
         counter = 0
     }
 
-    /**
-     * Encrypts with the current nonce and advances it. Before a key exists — the first
-     * messages of some handshake patterns — the plaintext passes through unchanged, as the
-     * specification defines; the NK pattern used here never reaches that branch after its
-     * first token.
-     */
+    /** Before the first key the plaintext passes through unchanged, as Noise defines. */
     public fun encryptWithAd(associatedData: ByteArray, plaintext: ByteArray): ByteArray {
+        check(counter < MaxMessages) { "this cipher state is erased or has reached its message limit" }
         val k = key ?: return plaintext.copyOf()
-        val nonce = nonceFor(takeCounter())
+        val nonce = nonceFor(counter++)
         return Secret.of(plaintext).use { AesGcm.seal(k, nonce, it, associatedData) }
     }
 
     /**
-     * Decrypts with the current nonce and advances it only on success: a forged frame must
-     * not move the counter, or an attacker could desynchronise the two ends with garbage.
-     * Null on failure, and nothing more — which frame, how, and why is not information the
-     * sender of a bad frame should be given.
+     * Null on failure. The counter advances only on success, or a forged frame could desynchronise the two ends. The
+     * caller owns the result.
      */
     public fun decryptWithAd(associatedData: ByteArray, ciphertext: ByteArray): Secret? {
-        val k = key ?: return Secret.of(ciphertext)
         if (counter >= MaxMessages) return null
+        val k = key ?: return Secret.of(ciphertext)
         val opened = AesGcm.open(k, nonceFor(counter), ciphertext, associatedData) ?: return null
         counter++
         return opened
     }
 
-    /** Erases the key. The state is spent afterwards and every call fails. */
+    /** Erases the key and spends the counter, so that nothing passes through unencrypted afterwards. */
     public fun destroy() {
         key?.destroy()
         key = null
         counter = MaxMessages
-    }
-
-    private fun takeCounter(): Long {
-        check(counter < MaxMessages) { "this cipher state has reached its message limit" }
-        return counter++
     }
 
     private fun nonceFor(n: Long): ByteArray {
@@ -74,7 +54,7 @@ public class CipherState internal constructor() {
     }
 
     public companion object {
-        /** 2^32 frames under one key, the conservative GCM bound. */
+        /** The conservative AES-GCM bound for one key; Noise itself allows 2^64 − 1. */
         public const val MaxMessages: Long = 1L shl 32
     }
 }

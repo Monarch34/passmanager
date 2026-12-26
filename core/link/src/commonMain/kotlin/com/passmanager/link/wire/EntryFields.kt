@@ -3,11 +3,8 @@ package com.passmanager.link.wire
 import com.passmanager.domain.item.SecretText
 
 /**
- * One field of a whole entry, by the number it has on the wire. A number is never given a new
- * meaning; a field a receiver has no number for is skipped, so a newer phone can add one.
- *
- * [secret] is the domain's own line (`ItemPayload`): what the desktop draws closed until its
- * owner opens it.
+ * [code] is the field's number on the wire: never reuse one. A receiver skips numbers it does not know. [secret] fields
+ * are drawn hidden on the desktop until opened.
  */
 public enum class EntryField(internal val code: Byte, public val secret: Boolean = false) {
     Username(1),
@@ -32,23 +29,17 @@ public enum class EntryField(internal val code: Byte, public val secret: Boolean
     }
 }
 
-/**
- * What a whole entry sends: its filled fields, in the order they are read, and how much of it
- * stays on the phone.
- *
- * Every value is a [SecretText], a username too: they travel together as bytes, and whoever
- * holds them erases all of them with one [destroy]. The holder is the owner, on both ends.
- */
+/** The filled fields of an entry, in reading order. Whoever holds this owns it and must [destroy] it. */
 public class EntryFields(
     public val values: List<Value>,
-    /** A bank's earlier passwords, which are not sent. */
+    /** How many earlier bank passwords stayed on the phone. */
     public val previousPasswords: Int,
-    /** The entry's attachments, which are not sent. */
+    /** How many attachments stayed on the phone. */
     public val attachments: Int,
 ) {
     public class Value(public val field: EntryField, public val text: SecretText)
 
-    /** Whether it can be sent: `PhoneLink.approveEntry` refuses one that is too large. */
+    /** Whether it is small enough for `PhoneLink.approveEntry`. */
     public fun fits(): Boolean {
         val body = PayloadCodec.encodeEntry(this)
         body.fill(0)

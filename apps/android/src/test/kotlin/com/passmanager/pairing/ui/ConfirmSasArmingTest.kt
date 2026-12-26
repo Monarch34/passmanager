@@ -27,10 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.fail
 
-/**
- * "They match" in its first moments on the screen, against the real desktop machine: what
- * counts is whether the desktop hears a yes, not only how the button looks.
- */
+/** Against the real desktop machine: what counts is whether the desktop hears a yes. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class ConfirmSasArmingTest {
@@ -60,7 +57,6 @@ class ConfirmSasArmingTest {
         fail("no ${T::class.simpleName}; the screen is ${model.screen::class.simpleName}")
     }
 
-    /** The check numbers have just come up, and the test holds the clock. */
     private fun showTheNumbers() {
         model.open()
         model.scanned(desktop.qrText)

@@ -23,10 +23,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * The two state machines driven against each other through [LinkHarness]: the sequence
- * diagram of ADR-0001, then every way it can go wrong.
- */
 class LinkDriveTest {
 
     private val items = listOf(
@@ -40,13 +36,12 @@ class LinkDriveTest {
         val h = LinkHarness()
         h.connect()
 
-        // Handshake, Hello, HelloAck: the desktop asks for the code, the phone shows one.
         assertEquals(1, h.desktopSaid<DesktopLink.Output.EnterCode>().size)
         val shown = h.phoneSaid<PhoneLink.Output.ShowCode>().single()
         assertEquals(6, shown.code.length)
         assertEquals(DesktopLink.Phase.AwaitingCode, h.desktop.phase)
 
-        // A wrong code costs an attempt; the right one yields the same SAS on both screens.
+        // A wrong code costs an attempt; the right one gives the same SAS on both screens.
         h.desktop(h.desktop.enterCode(if (shown.code == "000000") "000001" else "000000", h.now))
         assertEquals(2, h.desktopSaid<DesktopLink.Output.VerifyFailed>().single().attemptsLeft)
         h.desktop(h.desktop.enterCode(shown.code, h.now))
@@ -56,7 +51,6 @@ class LinkDriveTest {
         assertEquals("home-pc", phoneSas.desktopName)
         assertIs<DesktopLink.Phase.AwaitingConfirm>(h.desktop.phase)
 
-        // The user confirms on the phone; the desktop is ready and asks for the list.
         h.phone(h.phone.confirmSas(h.now))
         assertEquals(1, h.desktopSaid<DesktopLink.Output.SessionReady>().size)
         assertEquals(1, h.phoneSaid<PhoneLink.Output.SessionReady>().size)
@@ -78,7 +72,7 @@ class LinkDriveTest {
         assertEquals("home-pc", approval.desktopName)
         assertEquals(6, approval.sas.length)
 
-        // Busy while one is in flight; refused locally, the phone never hears of it.
+        // Refused locally; the phone never hears of it.
         assertEquals("busy", assertIs<DesktopLink.Output.Refused>(h.desktop.requestPassword("id-visa", h.now).single()).reason)
 
         h.phone(h.phone.approve(approval.req, Secret.of("hunter2".encodeToByteArray()), h.now))
@@ -98,10 +92,10 @@ class LinkDriveTest {
         h.phone(h.phone.deny(first.req, h.now))
         assertEquals(DeniedCode.User, h.desktopSaid<DesktopLink.Output.Denied>().single().code)
 
-        // The desktop refuses an id it never listed before the phone is asked.
+        // Refused by the desktop, before the phone is asked.
         assertEquals("not_listed", assertIs<DesktopLink.Output.Refused>(h.desktop.requestPassword("id-nope", h.now).single()).reason)
 
-        // The cooldown after a served password is the phone's rule.
+        // The cooldown is the phone's rule.
         h.clear()
         h.tick(h.settings.passwordCooldownMs + 1)
         h.desktop(h.desktop.requestPassword("id-bank", h.now))
@@ -112,14 +106,13 @@ class LinkDriveTest {
         assertEquals(DeniedCode.RateLimited, h.desktopSaid<DesktopLink.Output.Denied>().single().code)
         assertTrue(h.phoneSaid<PhoneLink.Output.ApprovalRequested>().isEmpty())
 
-        // An approval nobody answers times out on the phone.
         h.clear()
         h.tick(h.settings.passwordCooldownMs + 1)
         h.desktop(h.desktop.requestPassword("id-github", h.now))
         val unanswered = h.phoneSaid<PhoneLink.Output.ApprovalRequested>().single()
         h.tick(h.settings.approvalTimeoutMs + 1)
         assertEquals(DeniedCode.Timeout, h.desktopSaid<DesktopLink.Output.Denied>().single().code)
-        // …and the application is told to take the sheet down, once.
+        // The approval sheet comes down, once.
         assertEquals(unanswered.req, h.phoneSaid<PhoneLink.Output.ApprovalWithdrawn>().single().req)
         assertTrue(h.phone.approve(unanswered.req, Secret.of("late".encodeToByteArray()), h.now).isEmpty())
     }
@@ -150,8 +143,7 @@ class LinkDriveTest {
             assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
         }
 
-        // Now the phone stops answering: the wire is cut on the phone's side only, as when
-        // Android takes a sleeping phone's network before the app can say it locked.
+        // Only the phone's side goes quiet: Android cuts a sleeping phone's network before it can say it locked.
         val quiet = LinkHarness().pair(items)
         quiet.clear()
         val wentSilent = quiet.now
@@ -169,8 +161,6 @@ class LinkDriveTest {
 
     @Test
     fun `R-DESKTOP-05 the desktop forgets a silent phone's list within fifteen seconds`() {
-        // A phone that locks with its screen often cannot say so: Android cuts its
-        // network first. What the desktop shows must then go on the desktop's own clock.
         val quiet = LinkHarness().pair(items)
         quiet.clear()
         val wentSilent = quiet.now
@@ -181,6 +171,111 @@ class LinkDriveTest {
         }
         assertEquals(DesktopLink.Phase.Suspended, quiet.desktop.phase)
         assertTrue(at - wentSilent <= 15_000, "the list was still held ${at - wentSilent} ms after the phone went silent")
+    }
+
+    /** The phone at `Ready` with a desktop that said [heartbeatSec], then nothing for [silentMs]. */
+    private fun afterSilence(heartbeatSec: Int, silentMs: Long): PhoneLink.Phase {
+        val desktop = HandDesktop()
+        desktop.reachReady(heartbeatSec = heartbeatSec)
+        desktop.phone.tick(desktop.now + silentMs)
+        return desktop.phone.phase
+    }
+
+    @Test
+    fun `R-LINK-22 the phone gives up a silent connection after five of the pings the desktop said it sends`() {
+        assertEquals(PhoneLink.Phase.Ready, afterSilence(heartbeatSec = 10, silentMs = 50_000))
+        assertEquals(PhoneLink.Phase.Suspended, afterSilence(heartbeatSec = 10, silentMs = 50_001))
+        // A slower desktop keeps its session.
+        assertEquals(PhoneLink.Phase.Ready, afterSilence(heartbeatSec = 60, silentMs = 300_000))
+        assertEquals(PhoneLink.Phase.Suspended, afterSilence(heartbeatSec = 60, silentMs = 300_001))
+    }
+
+    @Test
+    fun `R-LINK-22 what the desktop says about its pings is taken only within bounds`() {
+        for (hasty in listOf(Int.MIN_VALUE, 0, 1)) {
+            assertEquals(PhoneLink.Phase.Ready, afterSilence(hasty, silentMs = 50_000), "$hasty")
+        }
+        assertEquals(PhoneLink.Phase.Suspended, afterSilence(Int.MAX_VALUE, silentMs = 600_001))
+    }
+
+    @Test
+    fun `R-LINK-22 a silent connection is closed and its question withdrawn while the session can be resumed`() {
+        val h = LinkHarness().pair(items)
+        h.tick(1_000)
+        h.desktop(h.desktop.requestPassword("id-github", h.now))
+        h.clear()
+        val silent = h.phone.tick(h.now + 50_001)
+        assertEquals(
+            listOf(PhoneLink.Output.Close, PhoneLink.Output.Suspended),
+            silent.filter { it !is PhoneLink.Output.ApprovalWithdrawn },
+        )
+        assertEquals(1, silent.count { it is PhoneLink.Output.ApprovalWithdrawn })
+
+        h.phone(silent)
+        h.now += 50_001
+        h.connect()
+        assertEquals(1, h.phoneSaid<PhoneLink.Output.Resumed>().size)
+    }
+
+    @Test
+    fun `R-LINK-22 a computer that has not noticed the loss yet takes back the phone and nobody else`() {
+        val h = LinkHarness().pair(items)
+        h.clear()
+        // As when the computer slept: it is at Ready, with the old connection.
+        h.phone.tick(h.now + 50_001)
+        assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
+        val stranger = Peer(h.desktop, h.parsed, id = 88, now = h.now)
+        val reply = stranger.send(LinkMsg.Hello(resume = Base64Url.encode(ByteArray(32))))
+        assertEquals(listOf<LinkMsg>(LinkMsg.Bye("busy")), stranger.opened(reply))
+        assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
+
+        val old = h.connectionId
+        h.connect()
+
+        assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
+        assertEquals(1, h.phoneSaid<PhoneLink.Output.Resumed>().size)
+        assertTrue(h.desktopSaid<DesktopLink.Output.Close>().any { it.connectionId == old })
+        h.phone(h.phone.provideItems(items, h.now))
+        assertEquals(items, h.desktopSaid<DesktopLink.Output.Items>().single().items)
+    }
+
+    @Test
+    fun `R-LINK-22 a computer that slept past its own limits does not take the phone back`() {
+        for (cut in listOf(false, true)) {
+            val h = LinkHarness(LinkSettings(idleMs = 60_000)).pair(items)
+            h.clear()
+            if (cut) h.cut() else h.phone.tick(h.now + 50_001)
+            h.now += 60_000
+            h.connect()
+            assertEquals(DesktopLink.EndReason.Idle, h.desktopSaid<DesktopLink.Output.Ended>().single().reason)
+            assertEquals(PhoneLink.EndReason.DesktopEnded, h.phoneSaid<PhoneLink.Output.Ended>().single().reason)
+            assertTrue(h.phoneSaid<PhoneLink.Output.ListRequested>().isEmpty())
+        }
+    }
+
+    @Test
+    fun `R-LINK-22 a redial that the computer does not answer is tried again until the time for it is over`() {
+        for (unanswered in listOf(true, false)) {
+            val h = LinkHarness().pair(items)
+            h.clear()
+            h.cut()
+            h.phone.reconnect(h.now)
+            h.now += 7_001
+            val failed = if (unanswered) h.phone.tick(h.now) else h.phone.disconnected(h.now)
+            assertEquals(PhoneLink.Phase.Suspended, h.phone.phase)
+            assertTrue(PhoneLink.Output.Suspended in failed, "this is what dials again")
+            assertEquals(unanswered, PhoneLink.Output.Close in failed)
+
+            h.connect()
+            assertEquals(1, h.phoneSaid<PhoneLink.Output.Resumed>().size)
+        }
+
+        val h = LinkHarness().pair(items)
+        h.cut()
+        h.phone.reconnect(h.now + 59_000)
+        h.phone.tick(h.now + 59_000 + 7_001)
+        val end = h.phone.tick(h.now + 59_000 + 7_002)
+        assertEquals(PhoneLink.EndReason.Lost, end.filterIsInstance<PhoneLink.Output.Ended>().single().reason)
     }
 
     @Test
@@ -200,7 +295,6 @@ class LinkDriveTest {
         h.phone(h.phone.provideItems(items, h.now))
         assertEquals(items, h.desktopSaid<DesktopLink.Output.Items>().single().items)
 
-        // The same resume token cannot be presented twice: the desktop rotated it.
         h.clear()
         h.cut()
         h.tick(h.settings.resumeWindowMs + 1)
@@ -267,7 +361,6 @@ class LinkDriveTest {
         val id = 99
         var desktopOut = h.desktop.accept(id, h.now)
         var phoneOut = intruder.start(h.now)
-        // Shuttle by hand on the second connection until one side stops.
         repeat(6) {
             val toDesktop = phoneOut.filterIsInstance<PhoneLink.Output.Send>()
             desktopOut = toDesktop.flatMap { h.desktop.receive(id, it.bytes, h.now) }
@@ -284,25 +377,21 @@ class LinkDriveTest {
     @Test
     fun `a replayed first message and garbage frames are dropped`() {
         val h = LinkHarness()
-        // Capture the phone's first message by starting a throwaway phone against the same QR.
         val probe = PhoneLink(h.parsed.qr, h.parsed.text, h.settings, h.now)
         val message1 = (probe.start(h.now).single() as PhoneLink.Output.Send).bytes
 
         h.desktop(h.desktop.accept(7, h.now))
         h.desktop(h.desktop.receive(7, message1, h.now))
-        // The desktop answered; feeding the same message again on another connection also
-        // gets an answer (fresh ephemeral), but nothing authenticates and the QR is intact.
+        // A replay on another connection is answered (fresh ephemeral), but nothing authenticates.
         h.desktop(h.desktop.accept(8, h.now))
         h.desktop(h.desktop.receive(8, message1, h.now))
         assertEquals(DesktopLink.Phase.ShowingQr, h.desktop.phase)
 
-        // Garbage on a connection closes it and nothing else.
         h.desktop(h.desktop.accept(9, h.now))
         h.desktop(h.desktop.receive(9, byteArrayOf(0, 1, 2), h.now))
         assertTrue(h.desktopSaid<DesktopLink.Output.Close>().any { it.connectionId == 9 })
         assertEquals(DesktopLink.Phase.ShowingQr, h.desktop.phase)
 
-        // The real phone still pairs afterwards.
         h.clear()
         h.pair(items)
         assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
@@ -322,7 +411,7 @@ class LinkDriveTest {
     fun `R-LINK-07 a frame the desktop cannot open suspends the session and the phone resumes it`() {
         val h = LinkHarness().pair(items)
         h.clear()
-        // Not sealed under the session's keys: the desktop closes the connection.
+        // Not sealed under the session's keys.
         h.desktop(h.desktop.receive(h.connectionId, Framing.encode(ByteArray(40)), h.now))
         assertEquals(DesktopLink.Phase.Suspended, h.desktop.phase)
         assertEquals(1, h.desktopSaid<DesktopLink.Output.Suspended>().size)
@@ -340,8 +429,7 @@ class LinkDriveTest {
         phone.pair()
         assertEquals(DesktopLink.Phase.Ready, phone.desktop.phase)
 
-        // Sealed under the session's keys, so it is the phone's, but not a message. Resuming
-        // would bring the same message back, so the session ends and the phone is told why.
+        // Sealed under the session's keys, so it is the phone's. A resume would bring the same message back.
         val answer = phone.send(byteArrayOf(1) + "{".encodeToByteArray())
         assertEquals(listOf<LinkMsg>(LinkMsg.Error(ErrorCode.Malformed)), phone.opened)
         assertEquals(DesktopLink.EndReason.Protocol, assertIs<DesktopLink.Phase.Ended>(phone.desktop.phase).reason)
@@ -352,7 +440,7 @@ class LinkDriveTest {
     fun `R-LINK-05 a second Hello from the paired phone is answered and ends the session`() {
         val phone = HandPhone()
         phone.pair()
-        // The phone ends on the error, so the desktop must not wait for it to resume.
+        // The phone ends on the error, so the desktop must not wait for a resume.
         val answer = phone.send(LinkMsg.Hello())
         assertEquals(listOf<LinkMsg>(LinkMsg.Error(ErrorCode.Unexpected)), phone.opened)
         assertEquals(DesktopLink.EndReason.Protocol, assertIs<DesktopLink.Phase.Ended>(phone.desktop.phase).reason)
@@ -362,8 +450,6 @@ class LinkDriveTest {
     @Test
     fun `R-LINK-05 a desktop's malformed message is answered and ends the session`() {
         val desktop = HandDesktop()
-        // The mirror of the desktop's rule: sealed under the session's keys, so the desktop
-        // wrote it. The phone says so before it ends, and the desktop does not wait for a resume.
         desktop.send(byteArrayOf(1) + "{".encodeToByteArray())
         assertEquals(listOf<LinkMsg>(LinkMsg.Error(ErrorCode.Malformed)), desktop.opened)
         assertEquals(PhoneLink.EndReason.Protocol, assertIs<PhoneLink.Phase.Ended>(desktop.phone.phase).reason)
@@ -417,8 +503,7 @@ class LinkDriveTest {
 
     @Test
     fun `R-DESKTOP-07 pairing goes on without a name when the phone's name is unfit to show`() {
-        // A right-to-left override makes the name read backwards; tag characters (outside the
-        // Basic Multilingual Plane) hide text; a name that long is not one a person set.
+        // A right-to-left override, invisible tag characters, a private-use one, too long, blank, a selector alone.
         val unfit = listOf(
             "Galaxy\u202E75A",
             "Galaxy\uDB40\uDC41\uDB40\uDC42 A57",
@@ -453,7 +538,7 @@ class LinkDriveTest {
     @Test
     fun `R-LINK-08 a list of long entries reaches the desktop in pages it accepts`() {
         val longUrl = "https://example.com/" + "a".repeat(500)
-        // Each control character is six bytes as JSON: the largest entry the desktop accepts.
+        // Each control character is six bytes as JSON.
         val escaped = "\u0001".repeat(Item.MaxUrlLength)
         val lists = listOf(
             List(250) { Item("id-$it", "Entry $it", "user$it", longUrl, "login") },
@@ -464,16 +549,12 @@ class LinkDriveTest {
             assertEquals(entries, h.desktopSaid<DesktopLink.Output.Items>().single().items)
             assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
             val largest = h.phoneSaid<PhoneLink.Output.Send>().maxOf { it.bytes.size }
-            // Header, kind byte, a page of at most pageBytes, AEAD tag.
+            // Header, kind byte, page, AEAD tag.
             assertTrue(largest <= Framing.HeaderSize + 1 + LinkMsg.HelloAck(verify = true).pageBytes + 16, "a frame of $largest bytes")
         }
     }
 
-    /**
-     * A phone run by hand against the real desktop: the handshake, the code and the SAS as the
-     * real one does them, then any plaintext the test hands it, sealed under the session's keys.
-     * Every frame the desktop sends is opened and kept, in order, in [opened].
-     */
+    /** A phone run by hand: sends any plaintext under the session's keys. The desktop's messages are in [opened]. */
     private class HandPhone(var now: Long = 1_800_000_000_000L) {
         val desktop = DesktopLink("home-pc", listOf("192.168.1.20"), 48792, now = now)
         val opened = ArrayList<LinkMsg>()
@@ -517,11 +598,7 @@ class LinkDriveTest {
         }
     }
 
-    /**
-     * A desktop run by hand against the real phone: its own static key and QR, and the
-     * handshake as the real one answers it. After that it seals any plaintext the test hands
-     * it; every frame the phone sends after the handshake is opened and kept in [opened].
-     */
+    /** A desktop run by hand against the real phone: sends any plaintext under the session's keys. The phone's messages are in [opened]. */
     private class HandDesktop(val now: Long = 1_800_000_000_000L) {
         val phone: PhoneLink
         val opened = ArrayList<LinkMsg>()
@@ -553,22 +630,18 @@ class LinkDriveTest {
         fun send(plaintext: ByteArray): List<PhoneLink.Output> =
             observe(phone.receive(Framing.encode(keys.encrypt(plaintext)), now))
 
-        /**
-         * Drives the real phone from the handshake to [PhoneLink.Phase.Ready] with the desktop's
-         * chosen [pageBytes] in the HelloAck, so a misbehaving desktop's paging can be watched.
-         */
-        fun reachReady(pageBytes: Int) {
-            val shown = send(PayloadCodec.encode(LinkMsg.HelloAck(verify = true, pageBytes = pageBytes)))
+        /** Takes the phone to [PhoneLink.Phase.Ready] with these in the HelloAck. */
+        fun reachReady(pageBytes: Int = 32_768, heartbeatSec: Int = 10) {
+            val shown = send(PayloadCodec.encode(LinkMsg.HelloAck(verify = true, heartbeatSec, pageBytes)))
             val code = shown.filterIsInstance<PhoneLink.Output.ShowCode>().single().code
             send(PayloadCodec.encode(LinkMsg.Verify(code)))
-            // Opened here too, so this side's receive counter keeps step with the phone's send
-            // counter before the pages arrive.
+            // Opened too, so that this side's receive counter keeps step with the phone's.
             observe(phone.confirmSas(now))
             send(PayloadCodec.encode(LinkMsg.SessionReady(resume = "resume-token-xyz", idleSec = 600)))
             opened.clear()
         }
 
-        /** The pages the phone produces for [items], each as its JSON body's size and its message. */
+        /** The pages for [items], each as the size of its JSON body and its message. */
         fun listed(items: List<Item>): List<Pair<Int, LinkMsg.ItemPage>> =
             phone.provideItems(items, now).filterIsInstance<PhoneLink.Output.Send>().map { send ->
                 val frame = assertIs<FrameReader.Outcome.Frames>(FrameReader().feed(send.bytes)).frames.single()
@@ -591,10 +664,7 @@ class LinkDriveTest {
         }
     }
 
-    /**
-     * A first message as a phone that scanned the QR would send it, answered or not by the
-     * desktop on connection [id]. True when the desktop answered: the handshake completed.
-     */
+    /** True when the desktop answered a phone's first message on connection [id]: the handshake completed. */
     private fun completeHandshake(h: LinkHarness, id: Int): Boolean {
         val probe = PhoneLink(h.parsed.qr, h.parsed.text, h.settings, h.now)
         val message1 = (probe.start(h.now).single() as PhoneLink.Output.Send).bytes
@@ -606,11 +676,29 @@ class LinkDriveTest {
     }
 
     @Test
+    fun `R-LINK-21 the QR names the time of day although the session counts on another clock`() {
+        var timeOfDay = 1_700_000_000_000
+        val settings = LinkSettings()
+        val desktop = DesktopLink("home-pc", listOf("192.168.1.20"), 48792, settings, now = 5_000) { timeOfDay }
+        fun expiry() = assertIs<LinkQr.Parsed.Valid>(LinkQr.parse(desktop.qrText, timeOfDay / 1000)).qr.exp
+        assertEquals((timeOfDay + settings.qrLifetimeMs) / 1000, expiry())
+
+        // An hour off either way, the phone would refuse the code on the screen.
+        for (correction in listOf(-60 * 60_000, 60 * 60_000)) {
+            timeOfDay += correction
+            assertIs<DesktopLink.Output.ShowQr>(desktop.tick(6_000).single())
+            assertEquals((timeOfDay + settings.qrLifetimeMs) / 1000, expiry())
+        }
+        // The small steps a clock is kept right with change nothing.
+        timeOfDay += 2_000
+        assertTrue(desktop.tick(7_000).isEmpty())
+    }
+
+    @Test
     fun `R-LINK-06 the QR rotates on expiry and after too many completed handshakes`() {
         val h = LinkHarness()
         val first = h.desktop.qrText
-        // A handshake begun under the old QR cannot finish once its key is gone: it is closed
-        // with the rotation rather than left to fail when its first message arrives.
+        // Begun under the old QR, whose key the rotation destroys: closed with it.
         h.tick(h.settings.qrLifetimeMs - 1_000)
         h.desktop(h.desktop.accept(99, h.now))
         h.tick(1_000)
@@ -619,8 +707,7 @@ class LinkDriveTest {
         assertEquals(1, h.desktopSaid<DesktopLink.Output.ShowQr>().size)
         assertTrue(h.desktopSaid<DesktopLink.Output.Close>().any { it.connectionId == 99 })
 
-        // The probes scan the QR the harness parsed at the start, so the rotation by expiry
-        // above has to be undone for them: a fresh harness, the same budget.
+        // A fresh harness: the probes scan the QR parsed at the start, which the first one has rotated away.
         val g = LinkHarness()
         val second = g.desktop.qrText
         repeat(g.settings.maxHandshakesPerQr - 1) { assertTrue(completeHandshake(g, 100 + it), "handshake $it") }
@@ -635,8 +722,7 @@ class LinkDriveTest {
         val h = LinkHarness()
         val qr = h.desktop.qrText
         var next = 100
-        // Four times the budget, in every way a stranger without the QR can fail: silence,
-        // garbage, and a well-formed first message for a different key.
+        // Four times the budget, failing as a stranger can: silence, garbage, a first message for another key.
         val stranger = LinkHarness()
         val wrongKey = (PhoneLink(stranger.parsed.qr, stranger.parsed.text, stranger.settings, stranger.now)
             .start(stranger.now).single() as PhoneLink.Output.Send).bytes
@@ -653,7 +739,6 @@ class LinkDriveTest {
         assertEquals(qr, h.desktop.qrText)
         assertTrue(h.desktopSaid<DesktopLink.Output.ShowQr>().isEmpty())
 
-        // And the real phone still pairs on the QR it scanned.
         h.clear()
         h.pair(items)
         assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
@@ -678,13 +763,9 @@ class LinkDriveTest {
         assertTrue(h.desktop.qrText.length < 200, "QR is ${h.desktop.qrText.length} chars")
     }
 
-    // ── Gaps left by the tests above ──────────────────────────────────────────
-
     @Test
     fun `R-DESKTOP-07 pairing goes on without a name when the name holds a control or line or format or unassigned or non-BMP character`() {
-        // The categories the test at the top does not already cover: a control character, a
-        // line break, a line separator, a zero-width space, an unassigned code point, and an
-        // emoji, which is two UTF-16 halves outside the Basic Multilingual Plane.
+        // A control character, a line break, a line separator, a zero-width space, an unassigned code point, an emoji.
         val unfit = listOf(
             "Galaxy\u0007A57",
             "Galaxy\nA57",
@@ -721,7 +802,6 @@ class LinkDriveTest {
     fun `R-LINK-02 an out-of-order page ends the session`() {
         val phone = HandPhone()
         phone.pair()
-        // The desktop asked for the list and expects seq 0; a page out of order is reordering.
         phone.send(LinkMsg.ItemPage(seq = 5, last = true, items = listOf(Item("id-x", "X", "", "", "login"))))
         assertEquals(DesktopLink.EndReason.Protocol, assertIs<DesktopLink.Phase.Ended>(phone.desktop.phase).reason)
     }
@@ -758,7 +838,7 @@ class LinkDriveTest {
         h.clear()
         val frame = (h.desktop.requestPassword("id-github", h.now).single() as DesktopLink.Output.Send).bytes
         h.phone(h.phone.receive(frame, h.now))
-        // The same bytes again: the nonce counter has moved on, so the frame no longer opens.
+        // The nonce counter has moved on, so the same bytes no longer open.
         h.phone(h.phone.receive(frame, h.now))
         assertEquals(PhoneLink.EndReason.Protocol, assertIs<PhoneLink.Phase.Ended>(h.phone.phase).reason)
     }
@@ -766,10 +846,7 @@ class LinkDriveTest {
     @Test
     fun `R-LINK-06 an onlooker who saw the QR takes the code step and the real phone is turned away`() {
         val h = LinkHarness()
-        // Someone who read the QR off the screen handshakes and says Hello before the phone,
-        // which consumes the QR. This is a documented design limit: the phone that connects
-        // next is told the desktop is busy, and the owner's defence is seeing their own phone
-        // refused under a name that is not theirs.
+        // A known limit of the design: the first to say Hello consumes the QR. The owner notices because their phone is refused.
         val onlooker = Peer(h.desktop, h.parsed, id = 50, now = h.now)
         onlooker.send(LinkMsg.Hello())
         h.connect()
@@ -799,11 +876,7 @@ class LinkDriveTest {
         assertEquals(items, h.desktopSaid<DesktopLink.Output.Items>().single().items)
     }
 
-    /**
-     * The approval races the drop: the desktop has already lost the connection when the phone,
-     * not yet told, seals the password. That frame is lost, and a resume must not bring it back
-     * under the new connection's keys.
-     */
+    /** The desktop loses the connection first, so the password the phone then seals is lost and must stay lost. */
     @Test
     fun `R-LINK-02 a password the phone approved as the connection dropped is never sent again on resume`() {
         val h = LinkHarness().pair(items)
@@ -820,16 +893,12 @@ class LinkDriveTest {
 
         assertEquals(1, h.desktopSaid<DesktopLink.Output.Resumed>().size)
         assertTrue(h.desktopSaid<DesktopLink.Output.Password>().isEmpty())
-        // A re-sent secret would find nothing in flight and end the session as a protocol error.
+        // A secret sent again would find no request in flight.
         assertEquals(DesktopLink.Phase.Ready, h.desktop.phase)
         assertEquals(PhoneLink.Phase.Ready, h.phone.phase)
     }
 
-    /**
-     * A peer that saw the QR and handshakes against the real desktop on its own connection,
-     * then seals any message under the keys it derived. It never confirms a code, so it stands
-     * for an onlooker or an interceptor, not the paired phone.
-     */
+    /** Someone who saw the QR: completes the handshake on its own connection but never confirms a code. */
     private class Peer(
         private val desktop: DesktopLink,
         parsed: LinkQr.Parsed.Valid,

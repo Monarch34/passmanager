@@ -12,11 +12,8 @@ import java.nio.file.StandardOpenOption
 import java.util.UUID
 
 /**
- * A backup in between: made and not yet saved, or picked and not yet restored. On the disk,
- * because it can be larger than the heap, and as sealed there as it is anywhere else.
- *
- * It is deleted as it is opened, so it has no name in [folder] and lasts only until [close]: an
- * application that ends first leaves nothing of it behind.
+ * A sealed backup, made and not yet saved or picked and not yet restored. On the disk, because it can be
+ * larger than the heap. It is deleted as it is opened, so it has no name in [folder] and lasts until [close].
  */
 class TransferFile(folder: File) : VaultSource, Closeable {
 

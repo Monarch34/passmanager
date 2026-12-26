@@ -20,13 +20,7 @@ import com.passmanager.design.Metrics
 import com.passmanager.ui.components.Glyph
 import com.passmanager.ui.theme.CardShape
 
-/**
- * What the desktop is doing, on the screen rather than behind a tap.
- *
- * A computer that is paired can ask for a password at any moment, and the answer to "is one
- * connected right now" should never require opening anything. Amber when it is being sent
- * passwords without asking, which is the state worth noticing.
- */
+/** Amber only while passwords are sent without asking. */
 @Composable
 internal fun DesktopBanner(
     sending: Boolean,
@@ -35,8 +29,6 @@ internal fun DesktopBanner(
     onOpen: () -> Unit,
 ) {
     val colours = MaterialTheme.colorScheme
-    // Neutral while all is well: a connected computer is a fact, not an alarm. Amber only while
-    // passwords leave without a tap here, which is the state worth noticing from across a room.
     val container = if (sending) colours.tertiaryContainer else colours.surfaceContainerHigh
     val onContainer = if (sending) colours.onTertiaryContainer else colours.onSurface
     val quiet = if (sending) colours.onTertiaryContainer else colours.onSurfaceVariant

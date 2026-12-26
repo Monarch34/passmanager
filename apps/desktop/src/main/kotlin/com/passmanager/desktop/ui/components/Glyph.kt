@@ -14,16 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.passmanager.design.GlyphPaths
 import com.passmanager.design.Metrics
 
-/**
- * A glyph from the shared vocabulary, drawn from its path data.
- *
- * The phone's counterpart of this file parses the same strings out of the same module, so a key
- * on this screen and a key on that one are the same curves rather than two icon sets that were
- * chosen to look similar. No icon library is on the class path of either application.
- *
- * [label] is not optional by accident: an icon-only control needs a word for anyone who is not
- * looking at it. Pass null only for a glyph that repeats something already written beside it.
- */
+/** [name] is one of `Glyphs`. Pass a null [label] only when the words beside it already say it. */
 @Composable
 fun Glyph(
     name: String,

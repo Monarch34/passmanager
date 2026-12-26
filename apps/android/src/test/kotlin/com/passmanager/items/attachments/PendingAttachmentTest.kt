@@ -7,10 +7,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * A picked file is wiped when the last of those holding it lets go, not when the editor does
- * (R-ATTACH-06): Back can close the editor while Save is still sealing what it held.
- */
 class PendingAttachmentTest {
 
     private fun picked(bytes: ByteArray) =

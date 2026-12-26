@@ -58,7 +58,6 @@ class FreshnessTest {
         val session = create()
         session.save(note("before the change"))
         val oldCopy = store.bytes!!.copyOf()
-        // The reason a copy is put back: its passphrase was the one the owner retired.
         Secret.ofUtf8(TestPassphrase).use { current ->
             Secret.ofUtf8(OtherPassphrase).use { next -> assertTrue(session.changePassphrase(current, next, cheap)) }
         }
@@ -177,6 +176,46 @@ class FreshnessTest {
 
         assertTrue(newerAttachment.id in blobs.files.keys, "the newer item's attachment was deleted")
         assertEquals(2, blobs.files.size)
+        opened.lock()
+    }
+
+    @Test
+    fun `R-VAULT-16 the attachments an older copy lacks the entry of outlive the unlocks after it`() {
+        val session = create()
+        val oldCopy = store.bytes!!.copyOf()
+        val newer = note("only in the newer copy")
+        session.save(newer)
+        session.attachTo(newer)
+        val newCopy = store.bytes!!.copyOf()
+        session.lock()
+        store.bytes = oldCopy
+        assertIs<UnlockResult.Older>(unlock()).open().lock()
+
+        val next = assertIs<UnlockResult.Unlocked>(unlock()).session
+        next.sweepOrphanedAttachments()
+        next.lock()
+
+        store.bytes = newCopy
+        val back = assertIs<UnlockResult.Unlocked>(unlock()).session
+        assertEquals(1, back.attachments(newer.id).size)
+        back.lock()
+    }
+
+    @Test
+    fun `R-VAULT-16 a backup does not carry the attachments no entry shows`() {
+        val session = create()
+        val oldCopy = store.bytes!!.copyOf()
+        val newer = note("only in the newer copy")
+        session.save(newer)
+        Secret.adopt(ByteArray(100_000)).use { session.attach(newer.id, "scan.pdf", "application/pdf", it, createdAt = 1) }
+        session.lock()
+        store.bytes = oldCopy
+        val opened = assertIs<UnlockResult.Older>(unlock()).open()
+
+        val backup = Secret.ofUtf8(OtherPassphrase).use { opened.export(it, cheap) }
+
+        assertTrue(backup.file.size < 100_000, "the backup is ${backup.file.size} bytes")
+        assertEquals(0, backup.attachmentsLeftOut)
         opened.lock()
     }
 

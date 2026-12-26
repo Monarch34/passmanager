@@ -14,10 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * Two sessions on one vault: two windows, two processes, or a stale session left behind
- * (ADR-0006). Deterministic and single-threaded: each test interleaves the sessions by hand.
- */
+/** Two sessions on one vault (ADR-0006), interleaved by hand on one thread. */
 class OneWriterTest {
 
     private val cheap = Argon2Parameters(memoryKib = 8192, iterations = 1, parallelism = 1)
@@ -134,6 +131,19 @@ class OneWriterTest {
     }
 
     @Test
+    fun `R-CRYPTO-05 locking erases also the entries another session's change replaced`() {
+        val vaults = vault()
+        vaults.first.save(note("mine"))
+        val shown = vaults.first.items
+        vaults.second(passphrase).save(note("theirs"))
+        assertTrue(vaults.first.refresh())
+
+        vaults.first.lock()
+
+        assertTrue(shown.all { it.payload.notes.isDestroyed })
+    }
+
+    @Test
     fun `R-VAULT-09 attachment stays when a stale session sweeps for orphans`() {
         val vaults = vault()
         val stale = vaults.second(passphrase)
@@ -177,7 +187,7 @@ class OneWriterTest {
         assertEquals(listOf("from the second"), elsewhere.reopen(passphrase))
     }
 
-    /** An export holding one item, from a vault of its own. */
+    /** From a vault of its own. */
     private fun exportOf(item: VaultItem): ByteArray {
         val source = Secret.ofUtf8(TestPassphrase).use {
             Vault.create(InMemoryVaultStore(), InMemoryBlobs(), it, cheap)

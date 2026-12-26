@@ -64,10 +64,6 @@ import com.passmanager.domain.item.VaultItem
 import com.passmanager.vault.Attachment
 import com.passmanager.vault.VaultSession
 
-/**
- * One entry, read. Every secret starts hidden and every field can be copied; the copy of a
- * secret is taken back off the clipboard after the interval the settings name.
- */
 @Composable
 fun ItemDetailPane(
     model: ItemsModel,
@@ -146,7 +142,6 @@ fun ItemDetailPane(
     }
 }
 
-/** The other entries this one is connected to: a bank's cards, or the banks that issued a card. */
 @Composable
 private fun RelatedItems(model: ItemsModel, item: VaultItem, onOpen: (VaultItem) -> Unit) {
     val related = model.relatedTo(item)
@@ -172,7 +167,6 @@ private fun RelatedItems(model: ItemsModel, item: VaultItem, onOpen: (VaultItem)
     }
 }
 
-/** The passwords this account used to have, hidden by default like every other secret here. */
 @Composable
 private fun PreviousPasswords(passwords: List<SecretText>, copy: (value: String, sensitive: Boolean) -> Unit) {
     var shown by remember { mutableStateOf(false) }
@@ -194,7 +188,7 @@ private fun PreviousPasswords(passwords: List<SecretText>, copy: (value: String,
                     PanelRowDivider()
                     PanelRow {
                         Box(Modifier.weight(1f)) {
-                            // Shown because the owner asked to see them; gone with the pane.
+                            // The owner asked to see them; gone with the pane.
                             MarkableText(password.reveal { it }, CodeStyle) { copy(it, true) }
                         }
                         CopyAction("this password") { password.reveal { copy(it, true) } }
@@ -205,13 +199,9 @@ private fun PreviousPasswords(passwords: List<SecretText>, copy: (value: String,
     }
 }
 
-/**
- * The files kept with the entry. Removing one asks first: there is no undo here, and an icon
- * beside a row is an easy thing to hit on the way to the row.
- */
 @Composable
 private fun Attachments(model: AttachmentsModel, item: VaultItem, onView: (Attachment) -> Unit) {
-    // Null until they have been read, so that an entry that has some is never said to have none.
+    // Null until read, so that an entry with attachments is never said to have none.
     var listed by remember(item.id) { mutableStateOf<List<Attachment>?>(null) }
     var removing by remember(item.id) { mutableStateOf<Attachment?>(null) }
     val frame = LocalWindowFrame.current
@@ -280,22 +270,15 @@ private fun Attachments(model: AttachmentsModel, item: VaultItem, onView: (Attac
     }
 }
 
-/** Where a divider starts under a row that begins with a tile: under the row's text. */
 internal val TileRowInset = (Metrics.Space.M + Metrics.Size.TILE_DESKTOP + Metrics.Space.S).dp
 
-/**
- * One attachment, opened.
- *
- * An image is shown here, decrypted into memory and nowhere else. Anything else has no
- * viewer in this application and is offered as a copy to save where the user chooses — which
- * is the one place this application writes plaintext to disk, and it says so.
- */
+/** An image is decrypted into memory only. Saving a copy is the one place the app writes plaintext to disk, and it says so. */
 @Composable
 private fun AttachmentPane(model: AttachmentsModel, attachment: Attachment, onClose: () -> Unit) {
     val frame = LocalWindowFrame.current
     val isImage = attachment.mimeType.startsWith("image/")
     var image by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
-    // Until a picture has been opened, nothing is said about it: it is neither drawn nor undrawable.
+    // Nothing is said about a picture until it has been tried.
     var opened by remember(attachment.id) { mutableStateOf(!isImage) }
     LaunchedEffect(attachment.id) {
         if (isImage) {
@@ -316,7 +299,6 @@ private fun AttachmentPane(model: AttachmentsModel, attachment: Attachment, onCl
             SecondaryButton("Save a copy", {
                 val target = FileDialogs.save(frame, "Save a copy", attachment.filename.ifEmpty { "attachment" })
                     ?: return@SecondaryButton
-                // Written because the owner chose a place for it; the footnote says it is plain.
                 model.saveCopy(attachment, target)
             }, glyph = Glyphs.EXPORT)
         }
@@ -383,7 +365,6 @@ private fun AttachmentThumbnail(attachment: Attachment) {
 
 private val ThumbnailShape = RoundedCornerShape(Metrics.Radius.TILE.dp)
 
-/** Only the fields this kind actually has, and only the ones that are filled in. */
 private fun VaultItem.detailFields(): List<FieldRow> {
     val fields = mutableListOf<FieldRow>()
     fun plain(label: String, value: String) = fields.add(FieldRow(label, value))

@@ -9,17 +9,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * What the design tokens promise, as failing tests rather than as prose.
- *
- * Contrast is the part worth the arithmetic. A colour pair that looks fine on the screen this
- * was drawn on can be unreadable on a phone held at arm's length in daylight, and the only way
- * to keep that from happening once per release is to make the ratio a number the build checks.
- * The thresholds are WCAG 2.1: 4.5 for text, 3.0 for a glyph or a boundary that carries meaning.
- */
+/** Contrast limits are WCAG 2.1's: 4.5 for text, 3.0 for a glyph or an edge that carries meaning. */
 class DesignTest {
-
-    // ── Contrast ────────────────────────────────────────────────────────────
 
     @Test
     fun `text pairs are readable in both themes`() {
@@ -36,8 +27,7 @@ class DesignTest {
             Triple("light muted on background", Palette.LIGHT_ON_SURFACE_VARIANT, Palette.LIGHT_BACKGROUND),
             Triple("light label on primary", Palette.LIGHT_ON_PRIMARY, Palette.LIGHT_PRIMARY),
             Triple("light error on background", Palette.LIGHT_ERROR, Palette.LIGHT_BACKGROUND),
-            // A field's label turns the accent's colour when it has focus and the error's when
-            // what was typed is wrong, and both are drawn on the field's own fill.
+            // A field's label takes these colours when focused or wrong, on the field's own fill.
             Triple("dark focused label on a field", Palette.DARK_PRIMARY, Palette.DARK_SURFACE_CONTAINER_HIGH),
             Triple("dark error label on a field", Palette.DARK_ERROR, Palette.DARK_SURFACE_CONTAINER_HIGH),
             Triple("light focused label on a field", Palette.LIGHT_PRIMARY, Palette.LIGHT_SURFACE_CONTAINER_HIGH),
@@ -55,8 +45,7 @@ class DesignTest {
 
     @Test
     fun `R-ACCESS-02 the edge of a control stands out from the surface it sits on`() {
-        // The outline is what draws a secondary button and an unchecked switch; a control whose
-        // only edge is below 3:1 is a control that is only found by touching it (WCAG 1.4.11).
+        // The outline is all that draws a secondary button and an unchecked switch (WCAG 1.4.11).
         val pairs = listOf(
             Triple("dark outline on surface", Palette.DARK_OUTLINE, Palette.DARK_SURFACE),
             Triple("dark outline on background", Palette.DARK_OUTLINE, Palette.DARK_BACKGROUND),
@@ -72,9 +61,7 @@ class DesignTest {
 
     @Test
     fun `R-ACCESS-03 the shield stays legible on the plate a release ships`() {
-        // The launcher icon, the splash and both in-app marks put the fixed shield art on
-        // LIGHT_PRIMARY_CONTAINER. Android's own check reads the plate of the variant under test,
-        // and the debug build repaints it, so the release plate is pinned here, at the token.
+        // Android's own check reads the plate of the debug build, which repaints it; the release plate is checked here.
         for (teal in listOf(LogoPalette.TEAL_DARK, LogoPalette.TEAL_LIGHT)) {
             val ratio = contrast(Palette.LIGHT_PRIMARY_CONTAINER, teal)
             assertTrue(ratio >= 4.0, "the shield measures ${ratio.round()}:1 on the release plate")
@@ -83,8 +70,7 @@ class DesignTest {
 
     @Test
     fun `a category glyph is legible on its own tile in both themes`() {
-        // The tile is the tint at its low alpha over the surface underneath, so the glyph is
-        // read against that blend and not against the bare canvas.
+        // The tile is the tint at low alpha over the surface.
         for (category in CategoryStyle.all) {
             for (dark in listOf(true, false)) {
                 val surface = if (dark) Palette.DARK_SURFACE else Palette.LIGHT_SURFACE
@@ -96,12 +82,7 @@ class DesignTest {
         }
     }
 
-    /**
-     * The word beside the tile — the badge at the top of an entry — is read on the same tinted
-     * blend, and a word is held to 4.5 where a glyph is held to 3. That is why the badge says
-     * its word in the surface's own ink rather than in the kind's colour: on the light theme the
-     * tint on its own tile measures 3.0, which is fine for a shape and not for text.
-     */
+    /** A word needs 4.5 where a glyph needs 3, so the badge's word is in the surface's ink, not the kind's tint. */
     @Test
     fun `a category badge's word is readable on its own tile in both themes`() {
         for (category in CategoryStyle.all) {
@@ -115,11 +96,6 @@ class DesignTest {
         }
     }
 
-    /**
-     * Every card face carries the same white ink, so every face has to hold it. The number, the
-     * holder and the expiry are all drawn on the colour the owner picked, and a face that fails
-     * this is a card whose digits cannot be read in daylight.
-     */
     @Test
     fun `white reads on every card face`() {
         for (face in CardFaces.all) {
@@ -151,8 +127,6 @@ class DesignTest {
 
     @Test
     fun `two kinds of entry never look like each other`() {
-        // Colour is the first thing read on a row. Two tints close enough to be confused would
-        // make the tile decoration rather than information.
         for (dark in listOf(true, false)) {
             val tints = CategoryStyle.all.map { it.key to it.tint(dark) }
             for (i in tints.indices) {
@@ -165,8 +139,6 @@ class DesignTest {
             }
         }
     }
-
-    // ── The vocabulary ──────────────────────────────────────────────────────
 
     @Test
     fun `every glyph the product names has geometry`() {
@@ -202,14 +174,11 @@ class DesignTest {
         assertNull(CategoryStyle.of("passport"))
     }
 
-    // ── The numbers ─────────────────────────────────────────────────────────
-
     @Test
     fun `anything a finger has to hit is large enough`() {
         assertTrue(Metrics.Size.TOUCH_TARGET >= 48)
         assertTrue(Metrics.Size.FAB >= Metrics.Size.TOUCH_TARGET)
         assertTrue(Metrics.Size.FIELD >= Metrics.Size.TOUCH_TARGET)
-        // A glyph is drawn smaller than the target it sits in; the gap is the point.
         assertTrue(Metrics.Size.GLYPH < Metrics.Size.TOUCH_TARGET)
     }
 
@@ -243,11 +212,8 @@ class DesignTest {
         }
     }
 
-    // ── Colour arithmetic ───────────────────────────────────────────────────
-
     private fun channel(argb: Long, shift: Int): Double = ((argb shr shift) and 0xFF).toDouble() / 255.0
 
-    /** WCAG relative luminance. */
     private fun luminance(argb: Long): Double {
         fun linear(component: Double) = if (component <= 0.03928) component / 12.92 else ((component + 0.055) / 1.055).pow(2.4)
         return 0.2126 * linear(channel(argb, 16)) + 0.7152 * linear(channel(argb, 8)) + 0.0722 * linear(channel(argb, 0))
@@ -259,7 +225,6 @@ class DesignTest {
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
     }
 
-    /** [over] laid on [under] at [alpha], the way a tinted tile is actually drawn. */
     private fun blend(over: Long, under: Long, alpha: Double): Long {
         fun mix(shift: Int): Long {
             val value = ((over shr shift) and 0xFF).toDouble() * alpha + ((under shr shift) and 0xFF).toDouble() * (1 - alpha)
@@ -268,7 +233,7 @@ class DesignTest {
         return (0xFFL shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
     }
 
-    /** How far apart two colours are, as a plain sum over the channels. */
+    /** The sum of the differences over the channels. */
     private fun distance(a: Long, b: Long): Int {
         var total = 0
         for (shift in listOf(16, 8, 0)) {

@@ -48,42 +48,22 @@ import com.passmanager.ui.components.PrimaryButton
 import com.passmanager.ui.components.SectionFootnote
 import com.passmanager.ui.theme.CardShape
 
-/** Where the two permissions pairing needs stand, as far as this screen has seen. */
 private enum class Access { NotAsked, Granted, CameraRefused, NetworkRefused, NoCamera, CameraFailed }
 
 /**
- * The scanner, and the asking that comes before it.
- *
- * Pairing needs two things Android will not give without the owner's word, and both are asked
- * for here, on the screen that says what they are for, and not at install or at launch — a
- * password manager that wants the camera before it has said why deserves the refusal it gets.
- *
- * - **The camera**, to read the code on the computer's screen. The preview is a viewfinder
- *   and nothing else: one frame at a time is looked at for a QR code, in memory, by a decoder
- *   that ships inside the application; no frame is kept, and the camera is released the moment
- *   a desktop's code is read or this screen is left.
- * - **The local network**, from Android 17 on. An application that targets it may not open a
- *   connection to an address on the Wi-Fi it is on until the owner allows it; without that the
- *   connection to the computer does not fail, it simply never completes. Older versions have
- *   no such permission and nothing is asked.
- *
- * Both are asked before the camera starts, so that a scanned code can be dialled at once: a
- * desktop's code is only good for a few minutes, and a permission dialog is a poor thing to meet
- * after the scan has already succeeded. One after the other, and the second only when the first
- * was given: how each was answered is then known, and a refusal is not met with another question.
+ * The scanner, and the permissions before it: the camera, and from Android 17 the local network, without
+ * which the connection never completes. Both are asked for before the scan, because a scanned code must be
+ * dialled within minutes, and one after the other, so that it is known how each was answered.
  */
 @Composable
 internal fun ScanPane(hint: String?, onText: (String) -> Boolean, onCancel: () -> Unit) {
     val context = LocalContext.current
     var access by remember { mutableStateOf(context.currentAccess(asked = false)) }
-    // A QR text over adb, debug builds only (AdbQr), whatever the camera's state: only the camera
-    // is skipped, not the local network permission, without which the connection never completes.
-    // A shipped build's AdbQr takes nothing.
+    // A QR text over adb, in debug builds only (AdbQr). It skips the camera, not the network permission.
     val currentOnText by rememberUpdatedState(onText)
     LaunchedEffect(Unit) { AdbQr.serve { text -> context.mayReachLan() && currentOnText(text) } }
-    // Refused twice, a permission is not asked for again: Android answers for the owner, without a word.
-    // A question closed without an answer looks the same afterwards, and is told apart by how long it
-    // took: Android is quicker than anyone who had to read it.
+    // Refused twice, a permission is refused by Android at once, without a dialog. A dialog closed without an
+    // answer looks the same afterwards, and is told apart by how long it took.
     val activity = LocalActivity.current
     var asksAgain by remember { mutableStateOf(false) }
     var refusedBefore by remember { mutableStateOf(false) }
@@ -105,7 +85,7 @@ internal fun ScanPane(hint: String?, onText: (String) -> Boolean, onCancel: () -
     }
     val askForThem = {
         asking = context.missingPermission()
-        // Given meanwhile in the settings, on a divided screen: there is nothing left to ask.
+        // Given meanwhile in the settings, on a divided screen.
         if (asking == null) access = context.currentAccess(asked = true)
     }
 
@@ -186,7 +166,7 @@ internal fun ScanPane(hint: String?, onText: (String) -> Boolean, onCancel: () -
     }
 }
 
-/** The ways on from a refusal: the question once more, while Android still puts it, and its settings. */
+/** [onAskAgain] is null once Android no longer shows the question. */
 @Composable
 private fun Refused(onAskAgain: (() -> Unit)?) {
     val context = LocalContext.current
@@ -204,7 +184,6 @@ private fun Refused(onAskAgain: (() -> Unit)?) {
     }
 }
 
-/** One permission, what it is for, and nothing it is not for. */
 @Composable
 private fun Need(glyph: String, name: String, why: String) {
     PanelRow {
@@ -222,10 +201,7 @@ private fun Need(glyph: String, name: String, why: String) {
 
 private const val AllowInSettings = "You can allow it in system settings. PassManager locks while you're there."
 
-/**
- * Android 17. Named by its number: the permission below did not exist before it, and asking an
- * older system for a permission it has never heard of is answered with an instant refusal.
- */
+/** Android 17. An older system answers a request for a permission it does not know with a refusal. */
 private const val LocalNetworkPermissionFromApi = 37
 
 private val needsLocalNetworkPermission: Boolean
@@ -241,10 +217,9 @@ private val neededPermissions: Array<String>
 private fun Context.isGranted(permission: String): Boolean =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-/** The first of them the owner has not given, or null when nothing is missing. */
 private fun Context.missingPermission(): String? = neededPermissions.firstOrNull { !isGranted(it) }
 
-/** Whether what is missing was refused once, so that Android puts the question one more time. */
+/** Whether what is missing was refused once, so that Android shows the question one more time. */
 private fun Activity.wasRefusedOnce(): Boolean =
     missingPermission()?.let { ActivityCompat.shouldShowRequestPermissionRationale(this, it) } == true
 
@@ -254,9 +229,8 @@ private fun Context.mayReachLan(): Boolean =
     !needsLocalNetworkPermission || isGranted(Manifest.permission.ACCESS_LOCAL_NETWORK)
 
 /**
- * Read from the system rather than from the dialog's answer, so that it is also right when the
- * owner comes back from the settings screen. [asked] tells "not yet asked" from "refused",
- * which the system does not.
+ * Read from the system and not from the dialog's answer, so that it is right after a visit to the settings.
+ * [asked] tells "not yet asked" from "refused", which the system does not.
  */
 private fun Context.currentAccess(asked: Boolean): Access {
     if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return Access.NoCamera

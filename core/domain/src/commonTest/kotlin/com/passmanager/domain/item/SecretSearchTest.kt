@@ -6,7 +6,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** A secret field searched without becoming text (ADR-0013 §2), folded as the plain fields are. */
 class SecretSearchTest {
 
     private fun SecretText.finds(query: String) = matchesFolded(query.foldForSearch())
@@ -23,8 +22,7 @@ class SecretSearchTest {
 
     @Test
     fun `R-CRYPTO-05 a secret field folds to what its text folds to`() {
-        // The in-place fold and the String fold are two functions: they must agree on every
-        // value the owner can type, or a field is found by one path and not the other.
+        // Two functions fold; they must agree, or a field is found by one path and not the other.
         val values = listOf("pässwörd", "ÇĞİÖŞÜ çğıöşü", "Straße", "🔑 key", "MiXeD 123", "ǅ ǈ")
         for (value in values) {
             val folded = value.foldForSearch()

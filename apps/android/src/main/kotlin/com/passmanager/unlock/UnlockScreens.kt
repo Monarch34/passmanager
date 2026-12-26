@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -70,14 +69,6 @@ import androidx.compose.foundation.layout.widthIn
 import com.passmanager.ui.components.QuietButton
 import com.passmanager.ui.components.SecondaryButton
 
-/**
- * The first screen, and for most of a day the only one.
- *
- * Both screens below are the same shape: the mark, a title, one thing to fill in, one button.
- * It is the shape version 1 had, and the reason to keep it is not nostalgia —
- * this screen is opened many times a day for two seconds each, always to do the same thing, and
- * a screen like that should be recognised rather than read.
- */
 @Composable
 private fun UnlockScaffold(
     title: String,
@@ -88,11 +79,7 @@ private fun UnlockScaffold(
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().inertWhile(covered)) {
-        // The mark gives way before the fields do. On a 640dp-tall phone with the keyboard up
-        // there is not room for both at full size, and a passphrase that cannot be typed is a
-        // worse failure than a small logo.
-        // Beside another application the window has the height of a postcard: the logo shrinks
-        // first, so the field and the button stay on screen with the keyboard up.
+        // The logo gives way first, so that the field and the button stay on screen with the keyboard up.
         val hero = if (maxHeight < 560.dp) 48 else if (maxHeight < 720.dp) Metrics.Size.SHIELD_COMPACT else 88
         Column(
             Modifier
@@ -105,8 +92,6 @@ private fun UnlockScaffold(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // A form, not a banner: on a tablet or a phone held sideways the column stops at a
-            // width a passphrase field reads well at, and sits in the middle.
             Column(
                 Modifier.widthIn(max = Metrics.Layout.FORM.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -133,23 +118,12 @@ private fun UnlockScaffold(
                 ) { content() }
             }
         }
-        // The large title is the screen's heading: the bar's copy is neither drawn nor read out.
+        // The large title is the heading; the bar's copy is neither drawn nor read out.
         onClose?.let { TopBar(title, it, backGlyph = Glyphs.CLOSE, backLabel = "Close", titleAlpha = 0f) }
     }
 }
 
-/**
- * Moves its content aside and back when [refusals] goes up.
- *
- * A refusal is one sentence in a colour, on a screen the owner is not looking at — they are
- * looking at the keyboard — so it is easy to miss, and the natural second attempt is to type the
- * same thing again. Movement is noticed without being read, and the phone says it a second way
- * for anyone who cannot see either.
- *
- * It offsets rather than reflows: nothing is measured again, so a shake costs no layout pass on
- * a mid-range phone. The whole thing lasts [Motion.SHAKE_MS], and it is skipped on the first
- * composition so that a screen re-entered after a refusal does not re-enact it.
- */
+/** Shakes when [refusals] goes up, but not on the first composition: re-entering a screen is no refusal. */
 @Composable
 private fun Modifier.shake(refusals: Int): Modifier {
     val displacement = remember { Animatable(0f) }
@@ -165,10 +139,9 @@ private fun Modifier.shake(refusals: Int): Modifier {
     return this.offset { IntOffset(displacement.value.roundToInt(), 0) }
 }
 
-/** Five decreasing swings back to nothing, in density-independent pixels. */
+/** In pixels. */
 private val SHAKE = listOf(-12f, 10f, -7f, 4f, 0f)
 
-/** What was refused, between the fields it is about and the button: above the keyboard, where it is read. */
 @Composable
 private fun CreateOrUnlockFailure(message: String?) {
     message ?: return
@@ -194,9 +167,6 @@ fun CreateVaultScreen(model: UnlockModel) {
         subtitle = "Your vault is encrypted and kept only on this phone. No account, no cloud.",
         shake = model.refusals,
     ) {
-        // The fields stand on their own: each already has a border, and a card around them was
-        // a box inside a box.
-        // The rule is said under the field it governs, before anything is typed.
         PanelField(
             "Passphrase", chosen.typed, { chosen.typed = it },
             secret = true, revealed = revealed,
@@ -226,9 +196,8 @@ fun CreateVaultScreen(model: UnlockModel) {
 }
 
 /**
- * The vault that opened is an older copy than this phone last opened (ADR-0014 §3, R-VAULT-14).
- * Asked on the screen itself, before anything is written. Keeping it locked comes first: an
- * older copy nobody restored is a copy somebody put back. [onClose] is [LockScreen]'s.
+ * An older copy than this phone last opened (ADR-0014 §3). Keeping it locked comes first: one that the owner
+ * did not restore was put there by somebody. [onClose] is [LockScreen]'s.
  */
 @Composable
 fun OlderCopyScreen(model: UnlockModel, onClose: (() -> Unit)?) {
@@ -249,7 +218,6 @@ fun OlderCopyScreen(model: UnlockModel, onClose: (() -> Unit)?) {
         )
         Hint(
             "This copy has been saved ${times(older.generation)}, the newer one ${times(older.remembered)}.",
-            // Under a paragraph set in the middle, not under a field.
             align = TextAlign.Center,
         )
         PrimaryButton("Keep it locked", model::keepOlderCopyLocked)
@@ -260,8 +228,8 @@ fun OlderCopyScreen(model: UnlockModel, onClose: (() -> Unit)?) {
 private fun times(n: Long): String = if (n == 1L) "once" else "$n times"
 
 /**
- * [onClose] leads back to the browser's page this stands over, and is null in the application. Over a
- * page there is no way to delete a vault nobody can open: that is no choice to make there.
+ * [onClose] leads back to the browser's page this stands over, where the vault cannot be deleted; null in
+ * the application.
  */
 @Composable
 fun LockScreen(model: UnlockModel, onClose: (() -> Unit)? = null) {
@@ -290,8 +258,7 @@ fun LockScreen(model: UnlockModel, onClose: (() -> Unit)? = null) {
         }
     }
 
-    // Not typing a long passphrase is the entire point.
-    OnEachArrival { if (model.biometricsEnabled && model.olderCopy == null) unlockWithBiometrics() }
+    OnEachArrival { if (model.asksAtOnce) unlockWithBiometrics() }
 
     if (model.olderCopy != null) {
         OlderCopyScreen(model, onClose)
@@ -349,11 +316,9 @@ fun LockScreen(model: UnlockModel, onClose: (() -> Unit)? = null) {
 }
 
 /**
- * Runs [action] once each time the application comes to the front with this on screen (R-FLOW-17).
- *
- * Not when it is first composed: the vault locks as the application leaves the screen, and
- * Android refuses a prompt from one that is not there. And not again before it has left the
- * screen: a prompt that came back after a cancel would trap someone who wants to type.
+ * Runs [action] each time the application comes to the front with this on screen (R-FLOW-17). Not when it is
+ * composed, since the vault locks as the application leaves and Android refuses a prompt then. Not again
+ * after a cancel either, which would trap someone who wants to type.
  */
 @Composable
 internal fun OnEachArrival(action: () -> Unit) {
@@ -364,11 +329,7 @@ internal fun OnEachArrival(action: () -> Unit) {
     }
 }
 
-/**
- * What is left to somebody who cannot type the passphrase. The way back in comes first. Deleting
- * asks for a word to be typed, unlike any other question here: it takes everything at once, it
- * cannot be undone, and it stands on the one screen anybody holding the phone can reach.
- */
+/** Asks for a typed word, as no other question does: it deletes everything, on a screen anyone can reach. */
 @Composable
 internal fun ForgottenSheet(biometrics: Boolean, onDelete: () -> Unit, onCancel: () -> Unit) {
     var typed by remember { mutableStateOf("") }
@@ -392,7 +353,7 @@ internal fun ForgottenSheet(biometrics: Boolean, onDelete: () -> Unit, onCancel:
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // The keyboard's key only puts the keyboard away: deleting is the button's alone.
+            // The keyboard's own key only closes it: deleting is the button's alone.
             PanelField(
                 "Type “$DeleteWord” to delete it", typed, { typed = it },
                 input = FieldInput.Search,
@@ -415,7 +376,7 @@ private fun Hint(text: String, align: TextAlign = TextAlign.Start) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = align,
-        // On the line a field's own helper text starts on, so the two read as one column.
+        // Where a field's own helper text starts.
         modifier = Modifier.fillMaxWidth().padding(horizontal = Metrics.Space.M.dp),
     )
 }

@@ -5,16 +5,12 @@ import com.passmanager.crypto.aead.AesGcm
 import com.passmanager.crypto.kdf.hkdfSha256
 
 /**
- * Replaces the plaintext inside a vault body or an attachment header and seals it again under
- * the file's own key, laid out as docs/architecture/vault-format.md describes.
- *
- * Fuzzing the ciphertext only ever reaches the tag check. Whoever wrote an export knows its
- * passphrase, so anything behind the tag is attacker-controlled too, and this is how a test
- * puts it there. The nonce is reused on purpose: these files never leave the test.
+ * Changes the plaintext of a vault body or an attachment header and seals it again under the file's own key: whoever made
+ * an export can do the same. Reuses the nonce, so never use it outside tests. Layout: docs/architecture/vault-format.md.
  */
 public object Reseal {
 
-    /** [change] gets the body plaintext: a big-endian u32 length, then the JSON. */
+    /** [change] gets a big-endian u32 length, then the JSON. */
     public fun vaultBody(file: ByteArray, vaultKey: Secret, change: (ByteArray) -> ByteArray): ByteArray {
         var record = DescriptorSize + 1
         repeat(file[DescriptorSize].toInt() and 0xff) {
@@ -26,7 +22,6 @@ public object Reseal {
         }
     }
 
-    /** [change] gets the header JSON of a `.pmb` file. */
     public fun blobHeader(file: ByteArray, vaultKey: Secret, change: (ByteArray) -> ByteArray): ByteArray {
         val id = file.copyOfRange(5, 5 + IdSize)
         val wrapped = 5 + IdSize
@@ -42,7 +37,7 @@ public object Reseal {
         return blobKey.use { replace(file, wrapped + WrappedKeySize, it, BlobHeaderContext + id, change) }
     }
 
-    /** Rewrites the sealed record whose u32 length starts at [at]. */
+    /** The record starts with a u32 length at [at]. */
     private fun replace(
         file: ByteArray,
         at: Int,

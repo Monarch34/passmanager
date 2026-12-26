@@ -39,18 +39,9 @@ private val TileShape = RoundedCornerShape(14.dp)
 private const val TileDp = 72
 private const val DiscDp = 24
 
-/** How far the removal target reaches past the tile's corner: half of it, so it is centred there. */
+/** Half the removal target, so that its centre is on the tile's corner. */
 private const val Reach = Metrics.Size.TOUCH_TARGET / 2
 
-/**
- * What is attached, as pictures rather than as a list of names.
- *
- * A row of file names says a photograph of a passport is attached. A row of photographs says
- * *which* photograph, which is the thing being looked for when four of them are attached to
- * one entry. The thumbnail was already made when the file was sealed, so drawing it costs
- * nothing extra — and it is the only part of an attachment that is kept outside the sealed
- * blob, so nothing has to be decrypted to draw this.
- */
 @Composable
 fun AttachmentTiles(
     attachments: List<Attachment>,
@@ -58,9 +49,7 @@ fun AttachmentTiles(
     onRemove: (Attachment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // No spacing of its own: each tile's box already carries the reach of its corner button,
-    // and that is the gap between one tile and the next. Out to the screen's edges, with the
-    // margin inside what scrolls: a tile cut by the edge says that there are more.
+    // No spacing: each tile's box already carries the reach of its corner button.
     Row(
         modifier
             .bleed(Metrics.Space.GUTTER.dp)
@@ -83,9 +72,7 @@ private fun AttachmentTile(attachment: Attachment, onOpen: () -> Unit, onRemove:
         }?.asImageBitmap()
     }
 
-    // The tile sits in the lower left of a box half a touch target larger each way, so that the
-    // removal target can be centred on the tile's corner and still be inside the box: a touch
-    // outside its parent's bounds never reaches a child.
+    // The box is larger than the tile, to hold the removal target: a touch outside its parent never reaches a child.
     Column(Modifier.width((TileDp + Reach).dp)) {
         Box(Modifier.size((TileDp + Reach).dp)) {
             Box(
@@ -114,14 +101,7 @@ private fun AttachmentTile(attachment: Attachment, onOpen: () -> Unit, onRemove:
                     )
                 }
             }
-            // Removal is its own control, on the tile's corner and half outside it, so that a
-            // tap on the tile opens the file (R-ATTACH-05). Laid inside the tile's top corner, its
-            // touch target covered the tile's middle, and the tap meant to show a passport scan
-            // asked to delete it.
-            //
-            // Drawn small and touched full size: the disc is 24dp, centred in a touch target
-            // whose own centre is the tile's corner, so the target reaches a quarter of the way
-            // into the tile and no further. The hairline keeps the disc apart from a photograph.
+            // Centred on the tile's corner: a tap on the tile must open the file, not ask to delete it (R-ATTACH-05).
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
@@ -152,7 +132,6 @@ private fun AttachmentTile(attachment: Attachment, onOpen: () -> Unit, onRemove:
     }
 }
 
-/** The dashed pill the design uses to add one: an outline that reads as a gap, not a button. */
 @Composable
 fun AddAttachmentPill(label: String, glyph: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     SecondaryButton(label, onClick, modifier, glyph = glyph)

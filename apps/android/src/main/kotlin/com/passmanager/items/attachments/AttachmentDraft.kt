@@ -5,25 +5,19 @@ import com.passmanager.crypto.Secret
 import com.passmanager.vault.Attachment
 
 /**
- * A file picked in the editor and not yet in the vault (R-ATTACH-06): what its tile shows, and
- * its bytes, held until Save seals them or the editor lets them go.
- *
- * More than one may hold it at once, and any of them may finish first. The editor holds it
- * for as long as its tile is there; a save or the viewer holds it off the drawing thread for
- * as long as that takes. Back can close the editor in the middle of a save, and a lock closes
- * it whenever it comes, so the bytes are wiped when the last holder lets go rather than when
- * the editor does: nothing is ever handed an array erased from under it.
+ * A file picked in the editor and not yet in the vault (R-ATTACH-06). The editor, a save and the viewer may
+ * hold it at once. The bytes are wiped when the last of them lets go, so that none has them erased from
+ * under it.
  */
 internal class PendingAttachment(val attachment: Attachment, private val content: Secret) {
 
-    /** The editor, from the start, and anything that [hold]s it since. */
+    /** The editor, from the start, and whatever [hold]s it since. */
     private var holders = 1
     private var discarded = false
 
     /**
-     * What the vault calls it once a save has sealed it. A save that fails after this one went
-     * in is retried without sealing it twice, and a tile taken away afterwards is removed from
-     * the vault under this name.
+     * The vault's name for it once sealed. A save tried again skips it, and a tile taken away afterwards is
+     * removed from the vault under this name.
      */
     @Volatile
     var sealedAs: String? = null
@@ -41,7 +35,7 @@ internal class PendingAttachment(val attachment: Attachment, private val content
         }
     }
 
-    /** The editor is done with it: the tile was taken away, or the editor closed. Said once. */
+    /** The editor is done with it. Only the first call counts. */
     fun discard() {
         synchronized(this) {
             if (discarded) return
@@ -50,7 +44,7 @@ internal class PendingAttachment(val attachment: Attachment, private val content
         release()
     }
 
-    /** Runs [block] with the bytes, or returns null when they are already gone. */
+    /** Null when the bytes are already gone. */
     fun <R> whileHeld(block: (Secret) -> R): R? {
         if (!hold()) return null
         try {
@@ -61,36 +55,28 @@ internal class PendingAttachment(val attachment: Attachment, private val content
     }
 }
 
-/**
- * The attachments an editor shows, and what was done to them since it opened (R-ATTACH-06).
- *
- * Nothing here touches the vault, the same as with every field the editor holds. A file
- * picked is read and kept here; a file removed is only no longer shown. Save hands both to
- * the model with the entry. An editor closed without saving lets what it kept go, and the
- * vault is as it was.
- */
+/** What an editor shows, and did since it opened (R-ATTACH-06). Nothing here touches the vault before Save. */
 internal class AttachmentDraft {
 
     /** What the vault holds for the entry, as last listed. */
     val saved = mutableStateListOf<Attachment>()
 
-    /** Picked here, in the order they were. */
     val added = mutableStateListOf<PendingAttachment>()
 
-    /** Taken off here, by the vault's name for them. */
+    /** By the vault's name for them. */
     val removed = mutableStateListOf<String>()
 
-    private var closed = false
+    var closed = false
+        private set
 
     val shown: List<Attachment> get() = saved.filterNot { it.id in removed } + added.map { it.attachment }
 
-    /** True once a file was added or removed. Asked, with the fields, before the editor closes. */
     val changed: Boolean get() = added.isNotEmpty() || removed.isNotEmpty()
 
-    /** The picked file behind a tile, or null for one already in the vault. */
+    /** Null for a tile already in the vault. */
     fun picked(tile: Attachment): PendingAttachment? = added.firstOrNull { it.attachment.id == tile.id }
 
-    /** Keeps a file just read, unless the editor closed while it was being read. */
+    /** Discards a file that was still being read when the editor closed. */
     fun add(file: PendingAttachment) {
         if (closed) file.discard() else added += file
     }
@@ -106,7 +92,6 @@ internal class AttachmentDraft {
         file.discard()
     }
 
-    /** The editor is gone. */
     fun close() {
         closed = true
         added.forEach(PendingAttachment::discard)

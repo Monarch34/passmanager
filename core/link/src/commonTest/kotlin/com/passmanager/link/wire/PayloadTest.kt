@@ -77,12 +77,7 @@ class PayloadTest {
         assertIs<Decoded.Malformed>(PayloadCodec.decode(Secret.of(byteArrayOf(2, 0, 0, 0, 1))), "empty password")
     }
 
-    /**
-     * The secret frame is not padded, so anyone on the wire reads the password's length off the
-     * sealed frame: five bytes here plus the 16-byte tag. This pins today's wire format, not a
-     * decision that the leak is fine; padding the frame is a wire-format change, and this test
-     * changes with it.
-     */
+    /** Pins the format, not a decision: the sealed frame shows the password's length. Padding it would be a wire change. */
     @Test
     fun `R-LINK-03 a secret frame is the password plus five bytes so its sealed length shows the password's length`() {
         for (length in listOf(1, 14, PayloadCodec.MaxPasswordBytes)) {
@@ -109,7 +104,7 @@ class PayloadTest {
     @Test
     fun `R-LINK-08 a listing is paged so no page's body exceeds the byte cap`() {
         val maxBytes = 4_096
-        // Sizes from a few bytes to one entry larger than the cap, and quotes that JSON escapes.
+        // From a few bytes to larger than the cap, with quotes that JSON escapes.
         val items = List(300) { n ->
             Item("id-$n", "Entry \"$n\"", "u".repeat(n % 7 * 10), "https://e.com/" + "p".repeat(n * 37 % 1_900), "login")
         } + Item("id-big", "Big", "", "\u0001".repeat(Item.MaxUrlLength), "login")

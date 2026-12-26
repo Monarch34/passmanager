@@ -14,28 +14,8 @@ import java.io.Closeable
 import java.nio.ByteBuffer
 
 /**
- * A PDF rendered from memory, with the bytes never reaching the filesystem.
- *
- * ### Why this exists at all
- *
- * [PdfRenderer] takes a file descriptor and nothing else, and the descriptor has to be
- * seekable — it maps the document rather than streaming it, so `createPipe` is not an option.
- * The obvious way to satisfy it is to write the decrypted attachment into the cache directory
- * and hand over a descriptor for that. That would mean a password manager writing the
- * plaintext of a document its owner encrypted onto disk, where it survives a crash, a battery
- * pull, and any deletion that does not overwrite.
- *
- * `memfd_create` gives a descriptor backed by anonymous memory instead. It seeks, it maps,
- * `PdfRenderer` cannot tell the difference, and it has no name in any filesystem: nothing can
- * open it, and it ceases to exist when the last descriptor closes.
- *
- * ### When it fails
- *
- * `memfd_create` is public from Android 11, below this application's floor of 12 (ADR-0011).
- * If the platform still refuses one, there is no way to get a seekable descriptor without
- * touching storage, so [open] returns null and the viewer says it cannot show the document
- * rather than quietly writing it out. Refusing to preview a file is a smaller cost than
- * silently spilling it.
+ * A PDF rendered from memory: the decrypted bytes never reach the filesystem. [PdfRenderer] wants a
+ * seekable descriptor, and `memfd_create` gives one without a file.
  */
 class InMemoryPdf private constructor(
     private val descriptor: ParcelFileDescriptor,
@@ -47,22 +27,10 @@ class InMemoryPdf private constructor(
 
     private var closed = false
 
-    /**
-     * Zero once closed, rather than throwing.
-     *
-     * Locking the vault tears this screen down while the list of pages is still being laid
-     * out, and `PdfRenderer` answers any question after `close` by throwing. A closed
-     * document having no pages is the truthful answer and the one that does not crash the
-     * application on the way to the lock screen.
-     */
+    /** Zero once closed: pages are still being laid out as the vault locks, and `PdfRenderer` then throws. */
     val pageCount: Int get() = if (closed) 0 else renderer.pageCount
 
-    /**
-     * Draws one page at [widthPx], keeping its proportions.
-     *
-     * Onto white first: a PDF page's own background is usually nothing at all, and a
-     * transparent bitmap composited over a dark theme renders black text on black.
-     */
+    /** One page at [widthPx], on white: a page has no background of its own, and would be black on a dark theme. */
     suspend fun render(index: Int, widthPx: Int): Bitmap? = oneAtATime.withLock {
         if (closed) return@withLock null
         runCatching {
@@ -78,11 +46,8 @@ class InMemoryPdf private constructor(
     }
 
     /**
-     * Draws only part of a page: the [width] by [height] pixels at [left], [top] of the page as it
-     * would be drawn [pageWidthPx] wide.
-     *
-     * For a page looked at closely. Drawing the whole page that large would cost memory in
-     * proportion to the square of the zoom, for the sake of the parts that are off the screen.
+     * The [width] by [height] pixels at [left], [top] of the page as it would be drawn [pageWidthPx] wide.
+     * For a page looked at closely, which would take too much memory whole.
      */
     suspend fun renderPart(index: Int, pageWidthPx: Int, left: Int, top: Int, width: Int, height: Int): Bitmap? =
         oneAtATime.withLock {
@@ -116,10 +81,7 @@ class InMemoryPdf private constructor(
     }
 
     companion object {
-        /**
-         * Null when the platform will not give an anonymous-memory file, or when the bytes are not a PDF
-         * this platform will open — an encrypted one, or a damaged one.
-         */
+        /** Null when the platform gives no anonymous memory, never a file instead, or will not open the bytes. */
         fun open(bytes: ByteArray): InMemoryPdf? {
             val memory = runCatching { Os.memfd_create("pm-attachment", 0) }.getOrNull() ?: return null
             val descriptor = try {
@@ -133,7 +95,6 @@ class InMemoryPdf private constructor(
             } catch (error: Throwable) {
                 return null
             } finally {
-                // The duplicate is the one that is kept; this one has done its job either way.
                 runCatching { Os.close(memory) }
             }
 

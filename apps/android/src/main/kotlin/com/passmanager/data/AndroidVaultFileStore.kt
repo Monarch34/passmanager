@@ -15,21 +15,9 @@ import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 
 /**
- * The vault file, in the application's private storage.
- *
- * `filesDir` rather than external storage or a media directory: this is the application's
- * own state and nothing else on the device has any business reading it. The manifest already
- * excludes it from cloud backup and device transfer, so the only way a copy leaves this
- * phone is an export the user asked for.
- *
- * **The write is atomic and durable, in that order.** A password manager that loses
- * everything usually loses it to a torn write, so the new vault is written whole to a
- * temporary file, forced to the device, and only then renamed over the old one. A crash at
- * any point leaves either the previous vault or the new one.
- *
- * `AtomicFile` from the platform is deliberately not used: it renames, but it never syncs
- * the containing directory, so a rename can be lost to a power failure that the file's own
- * contents survived — leaving the vault at its previous version with no indication why.
+ * The vault file, in the application's private storage. Written whole to a temporary file, synced, and
+ * renamed over the old one: a crash leaves the previous vault or the new one. Not `AtomicFile`, which never
+ * syncs the directory, so that a power failure can undo the rename.
  */
 class AndroidVaultFileStore(context: Context, private val name: String = VaultName) : VaultFileStore {
 
@@ -42,12 +30,11 @@ class AndroidVaultFileStore(context: Context, private val name: String = VaultNa
     override fun read(): ByteArray = file.readBytes()
 
     override fun write(bytes: ByteArray) {
-        // A name of this write's own: two writers sharing one temporary file could each move
-        // the other's half-written bytes into place (ADR-0006 P2).
+        // A name of this write's own: two writers sharing one could move each other's half-written bytes
+        // into place.
         val temporary = File(directory, temporaryName())
         FileOutputStream(temporary).use { stream ->
             stream.write(bytes)
-            // Ask for the bytes to reach the device, not merely the page cache.
             stream.fd.sync()
         }
         check(temporary.renameTo(file)) { "the vault could not be replaced" }
@@ -60,11 +47,7 @@ class AndroidVaultFileStore(context: Context, private val name: String = VaultNa
         syncDirectory(directory)
     }
 
-    /**
-     * `vault.lock`, held with an OS file lock that the OS drops if the process dies. A second
-     * holder in this same process gets `OverlappingFileLockException` rather than a wait; that
-     * counts as held.
-     */
+    /** An OS file lock, dropped if the process dies. A second holder in this process gets an exception, not a wait. */
     override fun lock(timeoutMillis: Long): VaultLockAttempt {
         lockFile.createNewFile()
         val channel = FileChannel.open(lockFile.toPath(), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
@@ -87,7 +70,6 @@ class AndroidVaultFileStore(context: Context, private val name: String = VaultNa
                 Thread.sleep(LockRetryMillis)
             }
         } catch (e: Exception) {
-            // An I/O error or an interrupt while waiting: nothing is held, so nothing stays open.
             channel.close()
             throw e
         }
@@ -127,5 +109,5 @@ class AndroidVaultFileStore(context: Context, private val name: String = VaultNa
 fun vaultFiles(context: Context) =
     VaultKeptTwice(AndroidVaultFileStore(context), AndroidVaultFileStore(context, "$VaultName.copy"))
 
-/** What begins with this and a dot is the vault's too: whoever holds its lock clears what a dead writer of either file left. */
+/** Files named this and a dot are the vault's too: the lock's holder clears what a dead writer of either file left. */
 private const val VaultName = "vault.pmvault"

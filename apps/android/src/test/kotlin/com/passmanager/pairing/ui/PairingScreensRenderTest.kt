@@ -11,10 +11,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 
-/**
- * Every screen of the desktop link, drawn from plain values: both themes, a small phone and a
- * large one. See [ScreenRenderer] for what that proves and what it deliberately does not.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])

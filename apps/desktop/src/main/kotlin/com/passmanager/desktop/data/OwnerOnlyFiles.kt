@@ -5,10 +5,7 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
-/**
- * Creates [file] readable and writable by its owner alone (`rw-------`) where the filesystem
- * has POSIX permissions. Throws [FileAlreadyExistsException] when it exists.
- */
+/** `rw-------` where the filesystem has POSIX permissions. Throws [FileAlreadyExistsException] when [file] exists. */
 internal fun createOwnerOnly(file: File) {
     val path = file.toPath()
     try {
@@ -20,7 +17,6 @@ internal fun createOwnerOnly(file: File) {
     }
 }
 
-/** As [createOwnerOnly], for a file that is never deleted and normally already exists. */
 internal fun createOwnerOnlyIfMissing(file: File) {
     try {
         createOwnerOnly(file)

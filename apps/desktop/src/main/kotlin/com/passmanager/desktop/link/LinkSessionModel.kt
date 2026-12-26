@@ -25,25 +25,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 
-/** What the phone is being asked for: an entry's password, or the [whole] of it. */
 data class Asked(val itemId: String, val whole: Boolean)
 
-/** Every field of one entry, for as long as its page is open. */
+/** The fields live as long as the entry's page is open. */
 class Fetched(val itemId: String, val entry: EntryFields)
 
 /**
- * The agent as the window sees it: a screen to show, a list, a status line.
+ * The agent as the window sees it. Compose state is written only on [main], the AWT thread. Nothing here is persisted:
+ * [stop] forgets everything the phone sent.
  *
- * Fed by [LinkServer]'s outputs, which arrive on the link thread and are applied here on
- * [main] — the AWT thread, which is the only thread Compose state is written from. Nothing
- * here is persisted: the QR text, the SAS, the entry titles, the one password that passes
- * through on its way to the clipboard and the fields of the one entry whose page is open live
- * in these fields for exactly as long as the machine says they should, and [stop] clears all
- * of them.
- *
- * The password is the one place a `String` is unavoidable: the AWT clipboard takes nothing
- * else. It is created for the call and the `Secret` behind it is destroyed at once; the
- * clipboard is taken back after the configured interval by [SecureClipboard].
+ * A copied password becomes a `String`, because the AWT clipboard takes nothing else.
  */
 class LinkSessionModel(
     private val clipboard: SecureClipboard,
@@ -58,31 +49,25 @@ class LinkSessionModel(
 ) {
 
     sealed interface Screen {
-        /** No private network address: nothing to put in a QR. */
         data object NoNetwork : Screen
         class Pair(val qrText: String, val address: String, val port: Int) : Screen
         class EnterCode(val attemptsLeft: Int?) : Screen
         class ConfirmSas(val sas: String) : Screen
         data object Browsing : Screen
-        /** The phone dropped off; the session is over if it is not back by [endsAt]. */
+        /** Over unless the phone is back by [endsAt]. */
         class Suspended(val endsAt: TimeMark) : Screen
         /** [lockedBy] is set when this computer ended the session by locking. */
         class Ended(val reason: DesktopLink.EndReason, val lockedBy: LockCause? = null) : Screen
     }
 
-    /** What locked the window, so the screen that is left can say it. */
     enum class LockCause { Minimised, Idle, ByHand }
 
     var screen by mutableStateOf<Screen>(Screen.NoNetwork)
         private set
 
-    /** Whether there is a session to lock. */
     val holding: Boolean get() = screen == Screen.Browsing || screen is Screen.Suspended
 
-    /**
-     * What the phone sent and what it was asked for. One value, so that forgetting it is one
-     * assignment and nothing added to it can be left behind ([forget]).
-     */
+    /** One value, so that [forget] can leave nothing of the phone's behind. */
     private data class FromPhone(
         /** Null until the list has arrived. */
         val items: List<Item>? = null,
@@ -90,15 +75,13 @@ class LinkSessionModel(
         val name: String? = null,
         val sas: String? = null,
         val awaiting: Asked? = null,
-        /** The entry whose page is open. */
         val open: String? = null,
-        /** That entry's fields, once the phone sent them. */
         val fetched: Fetched? = null,
     )
 
     private var held by mutableStateOf(FromPhone())
 
-    /** The fields of an entry are erased by whatever assignment lets go of them. */
+    /** Erases the fields it lets go of. */
     private var phone: FromPhone
         get() = held
         set(next) {
@@ -109,7 +92,6 @@ class LinkSessionModel(
 
     val items: List<Item> get() = phone.items.orEmpty()
 
-    /** One line about the last thing that happened; cleared by the next thing. */
     var status by mutableStateOf<String?>(null)
         private set
 
@@ -117,22 +99,19 @@ class LinkSessionModel(
     var refused by mutableStateOf(false)
         private set
 
-    /** Whether the phone's list has arrived; until then an empty one means nothing. */
+    /** Whether the list has arrived; until then an empty one means nothing. */
     val listed: Boolean get() = phone.items != null
 
-    /** What the phone calls itself, if it said and the name is fit to show; null otherwise. */
+    /** Null when it said none, or none fit to show. */
     val phoneName: String? get() = phone.name
 
-    /** The check number both screens showed at pairing, while the session it named lasts. */
     val sas: String? get() = phone.sas
 
-    /** What the phone is being asked for, while it is. */
     val awaiting: Asked? get() = phone.awaiting
 
-    /** Whether this phone can send every field of an entry; one from before 2.2.0 can't. */
+    /** False for a phone too old to send whole entries. */
     val wholeEntries: Boolean get() = phone.wholeEntries
 
-    /** The fields of the entry whose page is open, once the phone sent them. */
     val fetched: Fetched? get() = phone.fetched
 
     val name: String get() = displayName
@@ -141,10 +120,8 @@ class LinkSessionModel(
     private var server: LinkServer? = null
     private var lockedBy: LockCause? = null
 
-    /** The logos the phone's entries wear, while the session lasts. */
     val brands = BrandMarks(scope, worker)
 
-    /** Opens the listening socket and shows the QR, or says there is no network to show. */
     fun start() {
         stop()
         lockedBy = null
@@ -155,8 +132,8 @@ class LinkSessionModel(
         }
         lateinit var opened: LinkServer
         opened = open(displayName, address, linkSettings()) { outputs ->
-            // A secret is erased whatever becomes of its output: applied, dropped, or never run
-            // because the scope was cancelled first. Only the open page keeps its fields.
+            // Erased whether the output is applied, dropped, or never run because the scope was cancelled. Only the open page keeps
+            // its fields.
             scope.launch { outputs.forEach { if (counts(opened, it)) apply(it) } }.invokeOnCompletion {
                 outputs.forEach {
                     when (it) {
@@ -173,18 +150,13 @@ class LinkSessionModel(
         opened.start()
     }
 
-    /**
-     * Ends the session on both ends and remembers why. A code nobody has scanned stays: there is
-     * no session behind it to end. Minimising leaves a copied password to its own timer: the
-     * window was put away to paste it.
-     */
+    /** A QR nobody has scanned stays. Minimising leaves a copied password to its timer: the window was put away to paste it. */
     fun lock(cause: LockCause) {
         if (screen is Screen.Pair) return clearCopied(cause)
         lockedBy = cause
         stop()
     }
 
-    /** Ends the session and forgets everything it held. */
     fun stop() {
         server?.close()
         server = null
@@ -192,7 +164,6 @@ class LinkSessionModel(
         clearCopied()
     }
 
-    /** Lets go of everything the phone sent but [kept], and of what was said about it. */
     private fun forget(kept: FromPhone = FromPhone()) {
         phone = kept
         brands.clear()
@@ -203,7 +174,6 @@ class LinkSessionModel(
         if (cause != LockCause.Minimised) clipboard.clearIfStillOurs()
     }
 
-    /** The window has shown [status] for long enough. */
     fun dismissStatus() {
         status = null
     }
@@ -226,27 +196,22 @@ class LinkSessionModel(
         server?.submit { link, now -> link.requestList(now) }
     }
 
-    /**
-     * Notes which entry's page the window shows, null for none; the phone is asked nothing. The
-     * fields of the page before it are forgotten.
-     */
+    /** Which entry's page is shown, or null. Asks the phone nothing, and forgets the fields of the page before. */
     fun open(itemId: String?) {
         if (itemId != phone.open) phone = phone.copy(open = itemId, fetched = null)
     }
 
-    /** Asks the phone for every field of the entry, for its page. */
     fun showAll(itemId: String) {
         open(itemId)
         ask(Asked(itemId, whole = true))
     }
 
-    /** The password goes to the clipboard: from the open page if it is there, else from the phone. */
+    /** From the open page if it has the password, else from the phone. */
     fun copyPassword(itemId: String) {
         val password = phone.fetched?.takeIf { it.itemId == itemId }?.entry?.values?.firstOrNull { it.field == EntryField.Password }
         if (password != null) password.text.reveal(::copied) else ask(Asked(itemId, whole = false))
     }
 
-    /** Copies a field the window shows, [what] it is called on the page. */
     fun copy(what: String, value: String, sensitive: Boolean) {
         clipboard.copy(value, sensitive)
         val seconds = clipboard.keepsSeconds
@@ -270,11 +235,7 @@ class LinkSessionModel(
         }
     }
 
-    /**
-     * Whether an output of [from] still means anything. A closed server first finishes the
-     * frames it had queued, so a password or a list can arrive after [stop] cleared everything.
-     * Of such a server only the end is wanted, and only while no newer one took its place.
-     */
+    /** A closed server still finishes the frames it had queued: of those only the end counts, and only if no newer one runs. */
     private fun counts(from: LinkServer, output: DesktopLink.Output): Boolean =
         from === server || (server == null && output is DesktopLink.Output.Ended)
 
@@ -333,7 +294,6 @@ class LinkSessionModel(
                 say(refused = true, text = when (output.code) {
                     "user" -> "Denied on the phone."
                     "timeout" -> "The phone didn't answer in time."
-                    "locked" -> "The phone locked."
                     "busy" -> "The phone is busy with another request."
                     "rate_limited" -> linkSettings().run {
                         "Too many requests. The phone takes one every ${passwordCooldownMs / 1_000} seconds, " +
@@ -353,13 +313,10 @@ class LinkSessionModel(
                 })
             }
             is DesktopLink.Output.Ended -> {
-                // Pairing that stopped before the check numbers is still the owner pairing: the
-                // phone says "Scan again", so a new QR is shown at once. At the check numbers
-                // the phone may have said "They don't match", and a session that was ready is
-                // over; there the owner decides, and nothing listens until "Pair again".
+                // Before the check numbers a new QR is shown at once. At the check numbers the phone may have said they do not match, and
+                // a session that was ready is over, so there the owner decides.
                 val retry = if (screen is Screen.Pair || screen is Screen.EnterCode) retryNotice(output.reason) else null
-                // Nothing listens when nothing is pairing (ADR-0001 I6, ADR-0010 §1): the
-                // socket goes with the session, and a new QR opens a new one on a new port.
+                // Nothing listens while nothing is pairing; a new QR opens a new port.
                 server?.close()
                 server = null
                 forget()
@@ -376,7 +333,6 @@ class LinkSessionModel(
     }
 
     companion object {
-        /** Why a new QR is on screen, for the reasons that end pairing before the check numbers. */
         fun retryNotice(reason: DesktopLink.EndReason): String? = when (reason) {
             DesktopLink.EndReason.CodeTimeout -> "The code wasn't entered in time. Scan this new code to start again."
             DesktopLink.EndReason.VerifyFailed -> "The code didn't match three times. Scan this new code to start again."
@@ -385,7 +341,7 @@ class LinkSessionModel(
             else -> null
         }
 
-        /** The machine's host name, cleaned to what every phone accepts in a QR; a name, never an address. */
+        /** Cleaned to what every phone accepts in a QR. */
         fun machineName(hostName: String = hostName()): String =
             LinkQr.cleanName(hostName.substringBefore('.')).ifEmpty { "Desktop" }
 

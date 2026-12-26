@@ -24,8 +24,6 @@ struct SettingsView: View {
                             .padding(14)
                         }
 
-                        // The part people are entitled to know before turning it on, said
-                        // where the switch is rather than in a help page nobody opens.
                         Text("The key is kept in this device's keychain, never in a backup and never on another device. Adding or removing a face or fingerprint discards it, and your passphrase is the way back in.")
                             .font(.footnote)
                             .foregroundStyle(Palette.onSurfaceVariant)
@@ -56,8 +54,7 @@ struct SettingsView: View {
             }
             .onAppear { biometricsOn = session.biometricsEnabled }
             .onChange(of: biometricsOn) { on in
-                // Only act on a real change. Assigning the initial value in `onAppear` also
-                // fires this, and enabling on appear would store the key without asking.
+                // `onAppear` fires this too, and must not store the key without being asked.
                 guard on != session.biometricsEnabled else { return }
                 if on { session.enableBiometrics() } else { session.disableBiometrics() }
                 biometricsOn = session.biometricsEnabled

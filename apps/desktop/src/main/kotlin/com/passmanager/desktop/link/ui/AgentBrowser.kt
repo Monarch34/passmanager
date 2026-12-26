@@ -82,26 +82,14 @@ import com.passmanager.link.wire.Item
 import kotlinx.coroutines.delay
 
 /**
- * The phone's entries, searched and copied from in one place, and a page for the one chosen.
- *
- * The window is open for one reason: to get something from the phone into a field on this
- * computer, and most often a password. So the search box has the caret as soon as the list
- * arrives, every row that has a password carries its own "Copy password", and the keyboard alone
- * is enough: type, arrow to the entry, Enter. The page is for the rest of an entry, asked for
- * whole and with one yes; it stands beside the list where there is room, else in its place.
- *
- * What the keyboard acts on is always in sight and always chosen by the owner: nothing is until
- * a click, an arrow or a search chooses it, and it is let go of when another window takes over.
- *
- * A password asked for from the list never appears here: it goes to the clipboard and the foot
- * of the window says so, in a place that is always there, so the list never moves under the
- * pointer.
+ * The phone's entries, and a page for the chosen one. The keyboard alone is enough: type, arrow to the entry, Enter. It
+ * acts only on an entry the owner chose, and lets go of it when another window takes over.
  */
 @Composable
 fun AgentBrowser(
     session: AgentSession,
     actions: AgentActions,
-    /** The logo an entry wears, by id, once the list has been matched. */
+    /** Null until the list has been matched. */
     brands: (String) -> BrandMark? = { null },
 ) {
     val items = session.items
@@ -112,20 +100,19 @@ fun AgentBrowser(
     }
 }
 
-/** Where the owner is in the list. */
 private class Place {
     var query by mutableStateOf("")
 
-    /** The entry whose page is up, by id, so a list the phone sends again leaves it chosen. */
+    /** By id, so that a list sent again leaves it chosen. */
     var chosen by mutableStateOf<String?>(null)
 
-    /** Whether the keyboard acts on it. */
+    /** Whether the keyboard acts on [chosen]. */
     var held by mutableStateOf(false)
 
-    /** Whether the pointer was used last: rows that move under a still pointer are not pointed at. */
+    /** Whether the pointer was used last: a row that scrolls under a still pointer is not pointed at. */
     var pointing by mutableStateOf(true)
 
-    /** Whether its page takes the list's place, where they don't fit side by side. */
+    /** In a narrow window: whether the page takes the list's place. */
     var paged by mutableStateOf(false)
 
     fun hold(id: String?) {
@@ -154,12 +141,12 @@ private fun Browser(session: AgentSession, items: List<Item>, actions: AgentActi
         val onlyPage = open != null && !twoPanes
         val fetched = session.fetched?.takeIf { it.itemId == entry?.id }?.entry
         val canShowAll = session.wholeEntries && fetched == null
-        // What the phone sent of an entry lasts as long as its page is on show.
+        // The fields are forgotten as soon as the page is gone.
         DisposableEffect(open?.id) {
             actions.open(open?.id)
             onDispose { actions.open(null) }
         }
-        // Whatever had the keyboard may be gone with the page before, or with the button that asked.
+        // What had the focus may be gone.
         val keysHome = if (onlyPage) page else search
         LaunchedEffect(keysHome, open?.id, session.awaiting) { keysHome.requestFocus() }
 
@@ -176,7 +163,7 @@ private fun Browser(session: AgentSession, items: List<Item>, actions: AgentActi
             place.pointing = false
             if (!twoPanes) place.paged = false
             if (query.isNotBlank()) place.hold(items.matching(query).firstOrNull()?.id)
-            // The button that cleared it is gone.
+            // The button that cleared it is gone, and the focus with it.
             if (query.isEmpty()) search.requestFocus()
         }
 
@@ -240,7 +227,7 @@ private fun Browser(session: AgentSession, items: List<Item>, actions: AgentActi
         val entryPane = @Composable { modifier: Modifier ->
             Box(modifier) {
                 if (open == null) PanelEmptyState(Glyphs.KEY, "Choose an entry", "Click one, or start typing to search.")
-                // Its own page for each entry: what was shown in one is not carried to the next.
+                // Its own page state for each entry.
                 else key(open.id) {
                     EntryPage(
                         open,
@@ -292,11 +279,11 @@ private fun List<Item>.matching(query: String): List<Item> {
     }
 }
 
-/** Hears a press anywhere in it, a button's too, and leaves it to the button. [what] is all that [heard] depends on. */
+/** Sees a press before its children and does not consume it. [what] is all that [heard] depends on. */
 private fun Modifier.onPress(what: Any?, heard: () -> Unit): Modifier =
     pointerInput(what) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); heard() } }
 
-/** Hears the pointer move over it; not what is under a still one moving. */
+/** Not when what is under a still pointer moves. */
 private fun Modifier.onMove(heard: () -> Unit): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         var last: Offset? = null
@@ -334,16 +321,12 @@ private fun SearchRow(
     }
 }
 
-/** From here on a page fits beside the list without cutting either. */
 private val TwoPanesFrom = 920.dp
 
 /** Wide enough for a row to say "Copy password" and still tell one entry from the next. */
 private val ListPaneWidth = 452.dp
 
-/**
- * The foot of the window: the [keys] that do something right now, or for a moment what just
- * happened. One height for both, so an answer from the phone moves nothing.
- */
+/** Shows [keys], or the last [notice] for a while. One height for both, so nothing moves. */
 @Composable
 private fun Foot(notice: AgentNotice?, keys: List<Pair<String, String>>, onDismiss: () -> Unit) {
     LaunchedEffect(notice) {
@@ -379,7 +362,6 @@ private fun Foot(notice: AgentNotice?, keys: List<Pair<String, String>>, onDismi
     }
 }
 
-/** A key and what it does here. */
 @Composable
 private fun KeyHint(key: String, does: String) {
     val colours = MaterialTheme.colorScheme
@@ -402,7 +384,7 @@ private const val FootHeight = 48
 private const val DoneMs = 8_000L
 private const val RefusedMs = 12_000L
 
-/** Between the session and its first list: a second or two in which "nothing" would be a guess. */
+/** Until the first list arrives, "nothing" would be a guess. */
 @Composable
 private fun Listing(modifier: Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -413,58 +395,49 @@ private fun Listing(modifier: Modifier) {
     }
 }
 
-/** What the phone has shared with this window, and where the last request stands. */
 class AgentSession(
     /** Null until the phone's list has arrived. */
     val items: List<Item>?,
     val notice: AgentNotice? = null,
-    /** What the phone is being asked for, while it is. */
     val awaiting: Asked? = null,
-    /** Whether this phone can send every field of an entry. */
     val wholeEntries: Boolean = true,
-    /** The fields of the entry whose page is open, once they came. */
     val fetched: Fetched? = null,
 )
 
-/** The last thing that happened, and whether it is a no. */
 data class AgentNotice(val text: String, val refused: Boolean)
 
-/** What the owner can ask of this window; an entry is named by its id. */
+/** Entries are named by id. */
 class AgentActions(
     val copyPassword: (String) -> Unit,
     val showAll: (String) -> Unit,
-    /** The page on show is this entry's; null for none. */
+    /** The entry whose page is shown; null for none. */
     val open: (String?) -> Unit,
-    /** Copies a field the page shows: what it is called, its value, and whether that is a secret. */
     val copy: (what: String, value: String, sensitive: Boolean) -> Unit,
     val refresh: () -> Unit,
     val dismiss: () -> Unit,
 )
 
-/** How one row is drawn. */
 private class RowLook(
     val brand: BrandMark?,
     val selected: Boolean,
     /** Selected, but the keyboard does not act on it. */
     val quiet: Boolean,
     val hover: Boolean,
-    /** The phone is being asked for this entry. */
     val asking: Boolean,
-    /** The phone is being asked for something: one request at a time. */
+    /** The phone is asked one thing at a time. */
     val busy: Boolean,
 )
 
-/** One entry: what it is, whose it is, where it is used, and its password to copy if it has one. */
 @Composable
 private fun AgentRow(entry: Item, look: RowLook, onOpen: () -> Unit, onCopy: () -> Unit) {
-    // One height for all, with a button or without.
+    // The same height with or without a button.
     ListRow(selected = look.selected, onClick = onOpen, Modifier.heightIn(min = RowMinHeight), quiet = look.quiet, hover = look.hover) {
         CategoryTile(entry.kind(), entry.title, look.brand)
         RowText(entry.title, subtitleOf(entry), listRowText())
         if (look.asking) Asking(Modifier.padding(horizontal = Metrics.Space.S.dp)) else if (entry.hasPassword) IconAction(
             Glyphs.COPY, "Copy password", onCopy,
             enabled = !look.busy,
-            // A column of them is not to be louder than the names.
+            // Quiet, so that a column of them is not louder than the names.
             tint = if (look.selected) Color.Unspecified else MaterialTheme.colorScheme.outline,
         )
     }
@@ -472,7 +445,6 @@ private fun AgentRow(entry: Item, look: RowLook, onOpen: () -> Unit, onCopy: () 
 
 private val RowMinHeight = 58.dp
 
-/** Not a greyed-out button: this is the one thing happening. */
 @Composable
 internal fun Asking(modifier: Modifier) {
     Row(
@@ -485,13 +457,10 @@ internal fun Asking(modifier: Modifier) {
     }
 }
 
-/**
- * Scrolls by the least that shows row [index] whole: one row at a time under the arrows, not
- * a jump that puts the row at the top.
- */
+/** Scrolls only as far as needed to show row [index] whole. */
 private suspend fun LazyListState.reveal(index: Int) {
     val info = layoutInfo
-    // Nothing laid out yet: the first frame puts the first row at the top on its own.
+    // Nothing is laid out yet.
     if (info.visibleItemsInfo.isEmpty()) return
     val row = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return scrollToItem(index)
     val below = row.offset + row.size - info.viewportEndOffset + info.afterContentPadding
@@ -512,12 +481,11 @@ private fun NothingListed(onRefresh: () -> Unit) {
     )
 }
 
-/** The one thing that tells it from its neighbours: its username, or its host, or else its kind. */
 private fun subtitleOf(entry: Item): String = entry.username.ifEmpty { hostOf(entry.url) }.ifEmpty { entry.kind().label }
 
 /** `https://mail.example.com/inbox?x=1` is `mail.example.com`: the part a person recognises. */
 internal fun hostOf(url: String): String =
     url.substringAfter("://", url).substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
 
-/** The kind the phone named, or a login when it named one this build does not know. */
+/** A login when the phone names a kind this build does not know. */
 internal fun Item.kind(): ItemCategory = ItemCategory.ofKey(category) ?: ItemCategory.LOGIN

@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The safe locked before it did something it was asked, or before the window heard that it was done. */
+/** Locked before the work was done, or before the window heard that it was done. */
 class LockedMeanwhileTest {
 
     private val worker = HeldWorker()
@@ -28,7 +28,7 @@ class LockedMeanwhileTest {
         backup.delete()
     }
 
-    /** The window asks, the vault works, and the window hears of it. */
+    /** The window asks, the vault works, the window hears of it. */
     private fun finish() {
         main.work()
         worker.work()
@@ -177,7 +177,7 @@ class LockedMeanwhileTest {
         assertNull(safe.settings.transfer.pendingExport)
     }
 
-    /** The open safe, asking for the passphrase of a backup of another one with [entries]. */
+    /** Opens the safe and leaves it asking for the passphrase of a backup of another safe with [entries]. */
     private fun askingForABackupOf(entries: List<VaultItem>) {
         val elsewhere = Fixtures.openVault(entries)
         elsewhere.settings.transfer.export(Fixtures.Passphrase)

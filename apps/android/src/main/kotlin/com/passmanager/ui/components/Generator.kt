@@ -51,17 +51,7 @@ import com.passmanager.domain.password.PasswordStrength
 import com.passmanager.ui.theme.CodeStyle
 import kotlin.math.roundToInt
 
-/**
- * The generator's recipe and the password drawn from it, held apart from where they are shown.
- *
- * The generator is reached from two places — the editor, beside the field it fills, and the
- * drawer, on its own — and each puts its own answer somewhere different: "Use password" in a
- * sheet, "Copy" pinned under the screen. Both read [drawn] from here rather than having it
- * handed out of the middle of a composition.
- *
- * [longest] is where the length ends: a field may take no more. It is at least the recipe's own
- * [PasswordRecipe.MinLength].
- */
+/** [longest] is the most characters the field takes, and at least [PasswordRecipe.MinLength]. */
 @Stable
 class GeneratorState(val longest: Int = LongestPassword) {
     var length by mutableFloatStateOf(minOf(PasswordRecipe.DefaultLength, longest).toFloat())
@@ -70,8 +60,7 @@ class GeneratorState(val longest: Int = LongestPassword) {
     var symbols by mutableStateOf(true)
     var unambiguous by mutableStateOf(false)
 
-    // Redrawn whenever the recipe changes, and on demand. The password itself is state, so that
-    // opening the generator twice does not silently hand back the same one.
+    // Read by [drawn], so that raising it draws another password.
     private var nonce by mutableIntStateOf(0)
 
     val recipe: PasswordRecipe by derivedStateOf {
@@ -98,22 +87,12 @@ class GeneratorState(val longest: Int = LongestPassword) {
 fun rememberGeneratorState(longest: Int = LongestPassword): GeneratorState =
     remember(longest) { GeneratorState(longest) }
 
-/**
- * The generator's own controls: a drawn password, the recipe behind it, and a way to draw
- * another.
- *
- * The password is shown rather than applied silently: one nobody has looked at is one nobody
- * noticed was rejected by the site's own rules, and the length and the alphabet are the two
- * things people actually want to change.
- */
 @Composable
 fun GeneratorControls(state: GeneratorState, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Metrics.Space.M.dp)) {
         DrawnPassword(state)
 
         PanelCard {
-            // No room of its own under the slider: its touch area already leaves as much there as
-            // the label has above it.
             Column(Modifier.padding(horizontal = Metrics.Space.M.dp).padding(top = Metrics.Space.S.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Length", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -127,9 +106,7 @@ fun GeneratorControls(state: GeneratorState, modifier: Modifier = Modifier) {
             }
             PanelRowDivider()
 
-            // Lower case is not offered as a switch, which is what keeps every reachable
-            // combination legal: a recipe with no classes at all is refused outright, and this
-            // way the user cannot ask for one.
+            // Lower case is no switch: a recipe without any class is refused.
             Toggle("Capitals", "A–Z", state.uppercase) { state.uppercase = it }
             PanelRowDivider()
             Toggle("Digits", "0–9", state.digits) { state.digits = it }
@@ -151,14 +128,8 @@ private fun DrawnPassword(state: GeneratorState) {
 }
 
 /**
- * The password itself, in a well of its own, with its strength under it. One ink for every
- * character: the monospace face already sets each one apart.
- *
- * The well keeps one inset on every side. The button's touch target is wider than its glyph,
- * so the padding on the button's side is the inset less that margin: glyph, password and meter
- * then stop at the same distance from the edge. The password is padded above and below by what
- * centres one of its lines on the button, so its first line sits level with the glyph and the
- * gap under its last line is the same however many lines it takes.
+ * The button's touch target is wider than its glyph. The paddings take that margin off, so that glyph,
+ * password and meter stop at the same distance from the edge.
  */
 @Composable
 internal fun DrawnPasswordWell(drawn: String, bits: Int, onRedraw: () -> Unit) {
@@ -186,16 +157,7 @@ internal fun DrawnPasswordWell(drawn: String, bits: Int, onRedraw: () -> Unit) {
     }
 }
 
-/**
- * The password in full lines.
- *
- * Monospace, like every other secret: it is about to be read character by character into
- * somebody else's form. It wraps rather than ellipsising — a password with its end cut off is
- * not a password — but not where the text layout would wrap it: that breaks where a word may
- * end, after a "!" or a "-", and can leave a first line half empty for no reason the reader can
- * see. Here every character is as wide as the next, so the cut is a count: each line holds as
- * many characters as fit, and the last whatever is left.
- */
+/** Cut by count: the text layout would break after a "!" or a "-" and leave a line half empty. */
 @Composable
 private fun PasswordLines(drawn: String, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
@@ -214,13 +176,8 @@ private fun PasswordLines(drawn: String, modifier: Modifier = Modifier) {
 
 private const val Sample = "MMMMMMMMMMMMMMMM"
 
-// Every line keeps its full height, the spare split evenly above and below the glyphs. Left to
-// the default, the space over the first line is trimmed away, the block comes out shorter than
-// the line height says, and the first line rides above the button it is centred on.
-//
-// Without the code face's tracking, which made a password of the length the generator opens with
-// a little wider than its sheet on a 360 dp phone: the last character stood alone on a second line
-// (R-FLOW-35).
+// Trim.None keeps the first line level with the button. No tracking: with it a password of the default
+// length is wider than the sheet on a 360 dp phone (R-FLOW-35).
 private val DrawnStyle = CodeStyle.copy(
     fontSize = 20.sp,
     lineHeight = 30.sp,
@@ -228,12 +185,6 @@ private val DrawnStyle = CodeStyle.copy(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
-/**
- * The length, as a round handle on a thin rule: the filled part is the length chosen, the rest
- * is what the range still allows. Drawn here rather than left to Material's default, whose bar
- * is thick and whose handle is an upright line with a notch cut round it. The slots for the
- * handle and the rule are still marked experimental in Material 3; the opt-in stops here.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LengthSlider(state: GeneratorState) {
@@ -243,8 +194,7 @@ private fun LengthSlider(state: GeneratorState) {
         value = state.length,
         onValueChange = { state.length = it },
         valueRange = PasswordRecipe.MinLength.toFloat()..state.longest.toFloat(),
-        // Its rule starts half a handle in, less its own round end; drawn that much wider, it lines
-        // up with the words above.
+        // The track starts half a thumb in, less its round end; drawn that much wider, it lines up with the words above.
         modifier = Modifier.bleed(((Metrics.Size.SLIDER_THUMB - Metrics.Size.SLIDER_TRACK) / 2).dp).semantics {
             contentDescription = "Length, ${state.length.roundToInt()} characters"
         },
@@ -264,7 +214,7 @@ private fun LengthSlider(state: GeneratorState) {
     )
 }
 
-/** The longest the generator offers to draw, for a field that sets no limit of its own. */
+/** For a field that sets no limit of its own. */
 internal const val LongestPassword = 64
 
 @Composable
@@ -280,7 +230,7 @@ private fun Toggle(label: String, hint: String, checked: Boolean, onChange: (Boo
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
-            // In the face the password itself is drawn in, where I, l and 1 do not look alike.
+            // In the password's own face, where I, l and 1 do not look alike.
             Text(hint, style = CodeStyle.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null)

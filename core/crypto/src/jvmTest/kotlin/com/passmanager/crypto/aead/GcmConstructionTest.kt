@@ -8,10 +8,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * The AES-GCM construction iOS uses, run here with the JVM's AES block in place of
- * CommonCrypto's (ADR-0015). Everything but the block cipher is the code an iPhone runs.
- */
+/** The code iOS runs, with the JVM's AES block in place of CommonCrypto's (ADR-0015). */
 class GcmConstructionTest {
 
     private val construction = GcmConstruction { key, input ->
@@ -56,7 +53,7 @@ class GcmConstructionTest {
                 else -> error("unknown line: $line")
             }
         }
-        // The file is the whole set; a truncated copy must not pass as one.
+        // The file is the whole set; a truncated copy must not pass.
         assertEquals(listOf(375, 184, 191), listOf(sealed, opened, refused))
     }
 
@@ -76,7 +73,6 @@ class GcmConstructionTest {
             assertContentEquals(plaintext, construction.open(key, nonce, platforms, aad), at)
             assertContentEquals(plaintext, platformAesGcmOpen(key, nonce, ours, aad), at)
 
-            // One bit changed anywhere, the tag included: refused.
             val bit = random.nextInt(ours.size * 8)
             val altered = ours.copyOf()
             altered[bit / 8] = (altered[bit / 8].toInt() xor (1 shl (bit % 8))).toByte()

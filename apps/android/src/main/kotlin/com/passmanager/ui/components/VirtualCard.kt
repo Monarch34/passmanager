@@ -66,24 +66,18 @@ import com.passmanager.design.Metrics
 import com.passmanager.design.Motion
 import kotlin.math.roundToInt
 
-/**
- * What a card wears: the colour of its face, its bank's [emblem] when the bank is known, and its
- * [network] (`CardNumber.network`) with that network's own mark when the bundle has one.
- */
+/** [emblem] is null when the bank is not known, [networkMark] when the bundle has no mark for [network]. */
 @Immutable
 class CardLook(val face: Color, val emblem: ImageVector?, val network: String?, val networkMark: ImageVector?) {
-    /** The card's ink, but for the mark that has colours of its own. */
+    /** Unspecified leaves a mark its own colours. */
     internal val networkInk: Color get() = if (networkMark === MastercardMark) Color.Unspecified else Ink
 }
 
-/**
- * What is printed on a card, as it is to be drawn: the caller has already put dots in place of
- * what is hidden, so nothing here holds more of a card than the screen shows (ADR-0013).
- */
+/** What is hidden is dots already, so nothing here holds more of a card than the screen shows (ADR-0013). */
 @Immutable
 class CardPrint(
     val title: String,
-    /** The number in its printed groups; none when the card has no number yet. */
+    /** In its printed groups; empty when the card has no number yet. */
     val number: List<String>,
     val expiry: String,
     val holder: String,
@@ -91,24 +85,13 @@ class CardPrint(
     /** An Amex has its code beside the number. */
     val codeOnFront: Boolean,
 ) {
-    /** The back is where the code is, and without one there is nothing to turn the card for. */
     val hasBack: Boolean get() = code.isNotEmpty() && !codeOnFront
 }
 
 /**
- * A card, drawn as a card, with two sides.
- *
- * This is the one place in the application where a record is shown as the object it stands for
- * rather than as rows of labelled text, and it earns that: a person holding three bank cards
- * recognises the one they want by its colour and its bank, in about the time it takes to read one
- * label. Each side carries what is printed on it, and in the same places.
- *
- * A touch anywhere turns it and does nothing else ([onTurn], null for a card that is only looked
- * at). Copying is the buttons' under it: a surface that turned in one place and copied in another
- * would put a number on the clipboard by accident.
- *
- * It is at least as tall as a real card of its width and grows past that only when larger text or
- * a long name needs the room. The front is always laid out, so both sides are of one size.
+ * A touch turns it and does nothing else: one that also copied would put a number on the clipboard by
+ * accident. [onTurn] is null for a card that is only looked at. The front is always laid out, so that both
+ * sides are one size.
  */
 @Composable
 fun VirtualCard(look: CardLook, print: CardPrint, back: Boolean, onTurn: (() -> Unit)?, modifier: Modifier = Modifier) {
@@ -122,7 +105,7 @@ fun VirtualCard(look: CardLook, print: CardPrint, back: Boolean, onTurn: (() -> 
             .widthIn(max = Metrics.Size.CARD_FACE_MAX.dp)
             .graphicsLayer {
                 rotationY = turn
-                // Far enough that halfway round the near edge, which grows, stays under the page's top.
+                // Far enough that the near edge, which grows halfway round, stays under the page's top.
                 cameraDistance = CameraDistance * density
             }
             .clip(CardCorners)
@@ -141,11 +124,7 @@ fun VirtualCard(look: CardLook, print: CardPrint, back: Boolean, onTurn: (() -> 
     }
 }
 
-/**
- * The card as a picture of itself, [width] wide, for a form whose fields say everything it does.
- * It is the same drawing with every dp and sp of it smaller, so its letters follow its width and
- * not the owner's text size (R-ACCESS-04).
- */
+/** Every dp and sp is made smaller, so the letters follow [width] and not the text size (R-ACCESS-04). */
 @Composable
 fun SmallVirtualCard(look: CardLook, print: CardPrint, back: Boolean, width: Dp) {
     val scale = width / SmallCardDrawnAt
@@ -154,7 +133,6 @@ fun SmallVirtualCard(look: CardLook, print: CardPrint, back: Boolean, width: Dp)
     }
 }
 
-/** A card in a list: its colour, with its bank's emblem, its network's mark, or a chip. */
 @Composable
 fun CardTile(look: CardLook, modifier: Modifier = Modifier) {
     Box(modifier.size(Metrics.Size.TILE.dp), contentAlignment = Alignment.Center) {
@@ -182,7 +160,7 @@ fun CardTile(look: CardLook, modifier: Modifier = Modifier) {
     }
 }
 
-/** The colour with a little shade in it. Only ever darker, so the ink reads as well as on the plain face. */
+/** Only ever darker, so the ink reads as well as on the plain face. */
 private fun DrawScope.shadedFace(face: Color) {
     drawRect(face)
     val corner = Offset(size.width, size.height)
@@ -199,7 +177,6 @@ private fun Front(look: CardLook, print: CardPrint, turns: Boolean, modifier: Mo
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (look.emblem != null) Icon(look.emblem, contentDescription = null, Modifier.size(26.dp), tint = Ink)
-            // The page's title: the card is the first thing on it and nothing above says the name.
             Text(
                 print.title,
                 Modifier.weight(1f).semantics { heading() },
@@ -216,7 +193,6 @@ private fun Front(look: CardLook, print: CardPrint, turns: Boolean, modifier: Mo
         }
         PrintedNumber(print.number)
         Row(verticalAlignment = Alignment.Bottom) {
-            // The holder goes under the date when a long name or larger text leaves no room beside it.
             FlowRow(
                 Modifier.weight(1f).padding(end = Metrics.Space.S.dp),
                 horizontalArrangement = Arrangement.spacedBy(Metrics.Space.XL.dp),
@@ -259,7 +235,6 @@ private fun Back(look: CardLook, print: CardPrint, turns: Boolean, modifier: Mod
     }
 }
 
-/** Says there is another side and what is on it. The whole card is what is touched. */
 @Composable
 private fun TurnMark(text: String) {
     Row(
@@ -275,7 +250,6 @@ private fun TurnMark(text: String) {
     }
 }
 
-/** The contact plate, drawn: it is what makes the shape read as a card at a glance. */
 @Composable
 private fun Chip() {
     Box(
@@ -301,11 +275,8 @@ private fun Chip() {
 }
 
 /**
- * The number on one line, a little smaller when it is a long one, and on two lines when larger
- * text leaves no room even so. Never cut, and never broken inside a group.
- *
- * Each group keeps the place its figures take whether they are shown or not, so showing the number
- * moves nothing. What was typed with words in it is no groups at all, and wraps as text does.
+ * Never cut, and never broken inside a group: smaller figures first, then two lines. A group keeps its width
+ * whether it is shown or not, so showing the number moves nothing. What has words in it wraps as text.
  */
 @Composable
 private fun PrintedNumber(number: List<String>) {
@@ -321,24 +292,21 @@ private fun PrintedNumber(number: List<String>) {
     ) {
         val gap = with(LocalDensity.current) { GroupGap.roundToPx() } * (groups.size - 1)
         fun width(style: TextStyle) = gap + groups.sumOf { measurer.measure(it.asFigures(), style, softWrap = false).size.width }
-        // Measured at each size rather than worked out from one: neither the phone's larger text
-        // nor the rounding of a small card's figures is in proportion.
+        // Measured at each size: neither larger text nor the rounding of small figures is in proportion.
         val fitting = NumberSizes.map { style.copy(fontSize = style.fontSize * it, letterSpacing = style.letterSpacing * it) }
             .firstOrNull { width(it) <= constraints.maxWidth }
         val drawn = fitting ?: style
         val printed = @Composable { groups.forEach { PrintedGroup(it, drawn) } }
         val gaps = Arrangement.spacedBy(GroupGap)
-        // Left to right whatever the phone's language is, the groups as well as the figures in them.
+        // Left to right in every language, the groups as well as the figures in them.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            // A row that cannot wrap where the number fits: one that can rounds its gaps up, and
-            // would send the last group down for a pixel.
+            // A Row where it fits: FlowRow rounds its gaps up, and would wrap the last group for a pixel.
             if (fitting != null) Row(horizontalArrangement = gaps) { printed() }
             else FlowRow(horizontalArrangement = gaps, maxItemsInEachRow = 2) { printed() }
         }
     }
 }
 
-/** One group of the number: its hidden figures as dots, the others as they are. */
 @Composable
 private fun PrintedGroup(group: String, style: TextStyle) {
     Box {
@@ -351,7 +319,7 @@ private fun PrintedGroup(group: String, style: TextStyle) {
     }
 }
 
-/** [count] hidden figures out of the [places] in a group, each a dot in the middle of its place. */
+/** [count] dots, in the first of the [places] of a group. */
 @Composable
 private fun Dots(count: Int, places: Int, modifier: Modifier) {
     Box(
@@ -362,7 +330,6 @@ private fun Dots(count: Int, places: Int, modifier: Modifier) {
     )
 }
 
-/** One of the small printed pairs on a card. */
 @Composable
 private fun Printed(label: String, value: String) {
     Column {
@@ -376,7 +343,7 @@ private fun Printed(label: String, value: String) {
     }
 }
 
-/** The network's own mark; its name where the bundle has no mark (Troy). */
+/** Its name where the bundle has no mark (Troy). */
 @Composable
 private fun NetworkMark(look: CardLook) {
     val name = look.network ?: return
@@ -384,8 +351,7 @@ private fun NetworkMark(look: CardLook) {
         Text(name.lowercase(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = Ink)
         return
     }
-    // The bundle draws every mark on a square, and Visa's and Mastercard's are bands across it:
-    // the box is as tall as the band.
+    // The bundle draws every mark on a square; Visa's and Mastercard's are bands across it.
     val (side, tall) = when (name) {
         "VISA" -> 58.dp to 20.dp
         "MASTERCARD" -> 46.dp to 30.dp
@@ -396,10 +362,7 @@ private fun NetworkMark(look: CardLook) {
     }
 }
 
-/**
- * Inter with figures of one width, larger than a line of text: a number read off one screen to be
- * typed into another. Left to right whatever the phone's language is, as `CodeStyle` is.
- */
+/** Figures of one width, left to right in every language. */
 private val NumberStyle: TextStyle
     @Composable get() = MaterialTheme.typography.titleLarge.copy(
         fontWeight = FontWeight.Medium,
@@ -416,17 +379,13 @@ private fun String.isHidden(): Boolean = startsWith(Dot)
 
 private fun String.asFigures(): String = "0".repeat(length)
 
-/** At least as tall as a card of this width; taller only if what is on it needs more. */
 private fun Modifier.atLeastCardTall(): Modifier = layout { measurable, constraints ->
     val tall = (constraints.maxWidth / CardRatio).roundToInt()
     val placeable = measurable.measure(constraints.copy(minHeight = tall.coerceIn(constraints.minHeight, constraints.maxHeight)))
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
-/**
- * The rows of a card, spread over its height as they are printed. Never closer than [spacing],
- * which is also what the card measures itself with when there is no room to spread.
- */
+/** Spreads the rows over the card's height, never closer than [spacing]. */
 private object CardRows : Arrangement.Vertical {
     override val spacing = 10.dp
 
@@ -458,5 +417,5 @@ private const val EvenFigures = "tnum"
 private const val HalfTurn = 180f
 private const val CameraDistance = 36f
 
-/** The shares of its size a number may take before it takes a second line instead. */
+/** The shares of its size a number may take before it takes a second line. */
 private val NumberSizes = sequenceOf(1f, 0.93f, 0.86f, 0.79f, 0.72f)

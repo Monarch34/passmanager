@@ -1,11 +1,6 @@
 package com.passmanager.design
 
-/**
- * A size as a person reads one: `1 byte`, `4.5 KB`, `12 MB`.
- *
- * A tenth is written below ten and only when there is one. It is rounded down, as a limit has to be:
- * a file refused for being over 5 MB is not said to be 5 MB. The unit never starts a line of its own.
- */
+/** `1 byte`, `4.5 KB`, `12 MB`. Rounded down; the space does not break, so the unit stays with its number. */
 public fun readableSize(bytes: Long): String {
     if (bytes < Step) return "$bytes\u00A0${if (bytes == 1L) "byte" else "bytes"}"
     val mega = bytes >= Step * Step

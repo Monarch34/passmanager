@@ -7,17 +7,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-/**
- * What each kind of field tells the keyboard.
- *
- * Nothing else would notice if this went wrong: a password typed on a keyboard that learns
- * looks exactly like one typed on a keyboard that does not. So the rule that matters, that a
- * secret is a password field whatever else is said about it, is pinned for every kind there
- * is, including the ones added after this was written.
- */
+/** A password on a keyboard that learns looks like any other, so nothing else would show a mistake here. */
 class FieldInputTest {
 
-    /** Ordinary writing, which a keyboard may help with. */
     private val writing = setOf(FieldInput.Prose, FieldInput.Name)
 
     @Test
@@ -55,8 +47,7 @@ class FieldInputTest {
 
     @Test
     fun `an identifier is never typed as plain text`() {
-        // Plain text is the one type on which the reference keyboard keeps suggesting, and
-        // so keeps learning, with autocorrect off. See keyboardFor.
+        // On plain text the reference keyboard keeps suggesting, and so learning, even with autocorrect off.
         for (input in FieldInput.entries - writing) {
             assertNotEquals(KeyboardType.Text, keyboardFor(input, secret = false).keyboardType, "$input")
         }

@@ -11,11 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * The second launch is the real application, started as its own process on the same data
- * directory. It must leave before it opens a window or anything else: headless, so a window
- * would be an exception rather than a window on the developer's screen.
- */
+/** The second launch is the real application in its own process. Headless, so that opening a window would throw. */
 class SingleInstanceTest {
 
     private val dir: File = Files.createTempDirectory("passmanager-instance").toFile()
@@ -47,7 +43,7 @@ class SingleInstanceTest {
         assertFalse(File(dir, "req-show").exists())
     }
 
-    /** Runs the desktop's own `main` in a fresh JVM and returns its exit code. */
+    /** Returns the exit code of the desktop's own `main` in a fresh JVM. */
     private fun launchApplication(): Int {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(

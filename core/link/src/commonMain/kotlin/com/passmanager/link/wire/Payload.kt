@@ -6,14 +6,13 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
- * The plaintext inside a transport frame: one kind byte, then a body.
+ * The plaintext of a transport frame: a kind byte, then a body.
  *
- * Three kinds and no more. Kind 1 is a [LinkMsg] as JSON. Kind 2 is a [SecretFrame]: a request
- * number and the password's bytes, laid out by hand so that no secret this protocol carries
- * is ever parsed by a JSON library, interned, or a `String` — it is opened straight into a
- * `Secret` that the receiver wipes after the clipboard write. Kind 3 is an [EntryPart]: a
- * request number and the next bytes of a whole entry's fields, which a long note can make
- * longer than one frame.
+ * - 1: a [LinkMsg] as JSON.
+ * - 2: a [SecretFrame]: request number (4 bytes, big-endian), then the password.
+ * - 3: an [EntryPart]: request number, then the next bytes of a whole entry's fields.
+ *
+ * Kinds 2 and 3 are laid out by hand so that no secret passes through a JSON library or becomes a `String`.
  */
 public sealed interface Payload {
     public class Message(public val message: LinkMsg) : Payload
@@ -25,14 +24,12 @@ public sealed interface Payload {
     public class EntryPart(public val req: Int, public val bytes: Secret) : Payload
 }
 
-/** How decoding a payload turned out. Typed, because a peer's bytes are not to be trusted. */
 public sealed interface Decoded {
     public class Ok(public val payload: Payload) : Decoded
 
-    /** A JSON message whose `type` this build does not know. Answered with `Error(unsupported)`. */
+    /** JSON whose `type` this build does not know. */
     public data object Unsupported : Decoded
 
-    /** Not a payload at all. The connection closes. */
     public data object Malformed : Decoded
 }
 
@@ -44,22 +41,17 @@ public object PayloadCodec {
     private const val ReqEnd = 1 + 4
     private const val FieldHeader = 1 + 4
 
-    /**
-     * A JSON body larger than this is not one of ours. A page is capped by the sender at the
-     * desktop's `HelloAck.pageBytes` (see [pages]); the largest single entry is about 16 KB.
-     */
+    /** The most JSON accepted in one message. The largest single entry is about 16 KB. */
     public const val MaxJsonBytes: Int = 48 * 1024
 
-    /** Passwords longer than this are not passwords. */
     public const val MaxPasswordBytes: Int = 4096
 
-    /** The most of an entry's fields one frame carries; with its header and tag it fits a frame. */
+    /** With its header and tag this still fits a frame. */
     public const val MaxEntryPartBytes: Int = 48 * 1024
 
-    /** All of an entry's fields together. The longest note a person types is a small part of this. */
+    /** All fields of one entry together. */
     public const val MaxEntryBytes: Int = 1024 * 1024
 
-    /** Unknown keys are ignored (a newer peer may add one); everything else is strict. */
     private val json = Json {
         ignoreUnknownKeys = true
         classDiscriminator = "type"
@@ -77,13 +69,8 @@ public object PayloadCodec {
     }
 
     /**
-     * Splits [items] into the pages of one listing: at most [maxItems] entries a page, and a
-     * page's JSON body at most [maxBytes] unless one entry alone is larger, in which case it
-     * goes on a page of its own. Never returns an empty list: no entries is one empty page.
-     *
-     * A page's body is its envelope (`{"type":"page","seq":…,"last":…,"items":[]}`), each
-     * entry as encoded inside it, and a comma between entries. The envelope is measured at its
-     * longest, the largest `seq` with `last` false, so the sum never undercounts.
+     * Splits [items] into pages of at most [maxItems] entries and [maxBytes] of JSON; an entry larger than that gets a page
+     * of its own. No entries give one empty page.
      */
     public fun pages(items: List<Item>, maxItems: Int, maxBytes: Int): List<List<Item>> {
         val envelope = json.encodeToString(LinkMsg.serializer(), LinkMsg.ItemPage(Int.MAX_VALUE, false, emptyList()))
@@ -105,7 +92,7 @@ public object PayloadCodec {
         return pages
     }
 
-    /** The plaintext of a secret frame; the caller seals it. [password] is borrowed. */
+    /** [password] is borrowed; the caller wipes the result. */
     public fun encodeSecret(req: Int, password: Secret): ByteArray {
         require(password.size in 1..MaxPasswordBytes) { "a password is 1..$MaxPasswordBytes bytes" }
         val out = ByteArray(ReqEnd + password.size)
@@ -115,10 +102,7 @@ public object PayloadCodec {
         return out
     }
 
-    /**
-     * [entry]'s fields one after another, each its number, its length and its UTF-8 bytes. Cut
-     * into [encodeEntryPart]s to be sent; the caller wipes it. [entry] is borrowed.
-     */
+    /** Each field as its number (1 byte), length (4 bytes, big-endian) and UTF-8. [entry] is borrowed; the caller wipes the result. */
     internal fun encodeEntry(entry: EntryFields): ByteArray {
         val texts = entry.values.map { it.text.toSecret() }
         val out = ByteArray(texts.sumOf { FieldHeader + it.size })
@@ -132,7 +116,7 @@ public object PayloadCodec {
         return out
     }
 
-    /** The plaintext of the frame that carries [body] from [from] to [to]; the caller seals and wipes it. */
+    /** The caller wipes the result. */
     internal fun encodeEntryPart(req: Int, body: ByteArray, from: Int, to: Int): ByteArray {
         val out = ByteArray(ReqEnd + to - from)
         out[0] = KindEntryPart
@@ -141,10 +125,7 @@ public object PayloadCodec {
         return out
     }
 
-    /**
-     * The fields in [body], or null when it is not a run of them: a length that leaves the body,
-     * an empty field, or one field twice. [body] is borrowed; the caller owns the result.
-     */
+    /** Null for a bad length, an empty field or a repeated one. [body] is borrowed; the caller owns the result. */
     internal fun decodeEntry(body: Secret): List<EntryFields.Value>? = body.reveal { bytes ->
         val values = ArrayList<EntryFields.Value>()
         var at = 0
@@ -162,10 +143,7 @@ public object PayloadCodec {
         values
     }
 
-    /**
-     * Decodes a decrypted transport payload. [plaintext] is borrowed and left intact; a
-     * secret frame's password is copied out into its own `Secret`.
-     */
+    /** [plaintext] is borrowed; a secret in the result is a copy. */
     public fun decode(plaintext: Secret): Decoded = plaintext.reveal { bytes ->
         if (bytes.isEmpty()) return@reveal Decoded.Malformed
         when (bytes[0]) {
@@ -179,9 +157,7 @@ public object PayloadCodec {
     private fun decodeMessage(bytes: ByteArray): Decoded {
         val body = bytes.copyOfRange(1, bytes.size)
         if (body.isEmpty() || body.size > MaxJsonBytes) return Decoded.Malformed
-        // A depth check before the parser sees the bytes: a 48 KiB run of `[` is legal JSON
-        // that recurses the parser off the stack. Cheap, and the only structure a message
-        // of ours needs is three levels deep.
+        // Before the parser: deeply nested JSON overflows its stack.
         if (!JsonGuard.depthWithin(body, MaxDepth)) return Decoded.Malformed
         val text = try {
             body.decodeToString(throwOnInvalidSequence = true)
@@ -191,8 +167,6 @@ public object PayloadCodec {
         return try {
             Decoded.Ok(Payload.Message(json.decodeFromString(LinkMsg.serializer(), text)))
         } catch (error: SerializationException) {
-            // An unknown `type` and a malformed document both surface as a serialization
-            // failure; the difference matters to the reply, so it is told apart here.
             if (JsonGuard.hasUnknownType(text, error)) Decoded.Unsupported else Decoded.Malformed
         } catch (_: IllegalArgumentException) {
             Decoded.Malformed
@@ -220,10 +194,9 @@ public object PayloadCodec {
     private const val MaxDepth = 8
 }
 
-/** Structural checks run on JSON before a parser does. */
 internal object JsonGuard {
 
-    /** True if bracket nesting never exceeds [limit], ignoring brackets inside strings. */
+    /** Brackets inside strings are not counted. */
     fun depthWithin(bytes: ByteArray, limit: Int): Boolean {
         var depth = 0
         var inString = false
@@ -247,11 +220,7 @@ internal object JsonGuard {
         return true
     }
 
-    /**
-     * Whether a decode failure was an unknown polymorphic `type`. The library reports it in
-     * the exception message and nowhere else; matching on the message is the only handle,
-     * and a false negative merely turns `Error(unsupported)` into a closed connection.
-     */
+    /** The library says so only in the message text. If its wording changes, `Unsupported` becomes `Malformed`. */
     fun hasUnknownType(text: String, error: SerializationException): Boolean {
         val message = error.message ?: return false
         return text.contains("\"type\"") &&

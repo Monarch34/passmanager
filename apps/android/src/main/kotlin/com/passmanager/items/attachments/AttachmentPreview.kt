@@ -12,25 +12,16 @@ import com.passmanager.vault.AttachmentKind
 import com.passmanager.vault.AttachmentKinds
 import java.io.Closeable
 
-/**
- * What the viewer draws for one attachment, made away from the screen.
- *
- * The decrypted bytes never reach the screen: they are borrowed here for the length of the
- * decoding and destroyed straight after. What stays is what is shown — a bitmap, the text, or
- * a PDF in anonymous memory that the viewer closes when it leaves.
- */
+/** Made off the main thread. The decrypted bytes never reach the screen, only what is decoded from them. */
 internal sealed interface Preview {
     data object Loading : Preview
     class Picture(val image: ImageBitmap) : Preview
     class Words(val text: String, val truncated: Boolean) : Preview
 
-    /** Nothing to draw. [why] is said when it is this application's limit, not something wrong with the file. */
+    /** [why] says more about [reason], where there is more to say. */
     class Unavailable(val reason: String, val why: String? = null) : Preview
 
-    /**
-     * A PDF held in anonymous memory ([InMemoryPdf]). Closing it frees the plaintext, so the
-     * viewer closes it when it stops showing it.
-     */
+    /** Holds the plaintext in anonymous memory until it is closed. */
     class Document internal constructor(private val pdf: InMemoryPdf) : Preview, PageSource, Closeable {
         override val pageCount: Int get() = pdf.pageCount
         override suspend fun render(index: Int, widthPx: Int): Bitmap? = pdf.render(index, widthPx)
@@ -40,7 +31,7 @@ internal sealed interface Preview {
     }
 }
 
-/** What the viewer draws a document's pages from: a PDF, or in a test, anything with pages. */
+/** A PDF, or in a test, anything with pages. */
 internal interface PageSource {
     val pageCount: Int
 
@@ -51,7 +42,7 @@ internal interface PageSource {
     suspend fun renderPart(index: Int, pageWidthPx: Int, part: IntRect): Bitmap?
 }
 
-/** The preview of the attachment in [secret], which is destroyed before this returns. */
+/** [secret] is destroyed before this returns. */
 internal fun previewOf(attachment: Attachment, secret: Secret?): Preview {
     if (secret == null) return Preview.Unavailable("This attachment couldn't be opened")
     return try {
@@ -61,25 +52,20 @@ internal fun previewOf(attachment: Attachment, secret: Secret?): Preview {
     }
 }
 
-/**
- * The preview of the attachment in [secret], which stays its owner's. Nothing drawn keeps the
- * array: a picture is decoded out of it, words are copied, a PDF is copied into memory of its
- * own.
- */
+/** [secret] stays its owner's: nothing drawn keeps its array. */
 internal fun previewFrom(attachment: Attachment, secret: Secret): Preview = secret.reveal { render(attachment, it) }
 
-/** Four megapixels: more than a phone screen resolves, and 16 MB of bitmap at the ceiling. */
+/** More than a phone screen resolves, and 16 MB of bitmap. */
 private const val MaxPixels = 4 * 1024 * 1024
 
-/** Enough text to read; a five-megabyte log laid out in one composable is not readable. */
+/** One composable lays all of it out. */
 private const val MaxCharacters = 256 * 1024
 
 private fun render(attachment: Attachment, bytes: ByteArray): Preview {
     val prefix = bytes.copyOf(minOf(AttachmentKinds.SniffSize, bytes.size))
     return when (AttachmentKinds.of(attachment.mimeType, prefix)) {
         AttachmentKind.Image -> decodeBounded(bytes)?.let { Preview.Picture(it.asImageBitmap()) }
-            // A kind this recognises but the platform cannot decode — an SVG, most often,
-            // which is an image everywhere except to BitmapFactory.
+            // Most often an SVG, which BitmapFactory does not decode.
             ?: Preview.Unavailable(
                 "This image can't be shown here",
                 why = "It may be damaged, or in a format this phone can't draw.",
@@ -100,13 +86,7 @@ private fun render(attachment: Attachment, bytes: ByteArray): Preview {
     }
 }
 
-/**
- * Decodes at a bounded size.
- *
- * The dimensions are read first and the decode is sampled down to fit [MaxPixels]. A photo
- * from a recent phone is fifty megapixels, which as a bitmap is two hundred megabytes — quite
- * enough to end the process while looking at a picture of a passport.
- */
+/** Sampled down to [MaxPixels]: a photo of fifty megapixels would be a bitmap of 200 MB. */
 private fun decodeBounded(bytes: ByteArray): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

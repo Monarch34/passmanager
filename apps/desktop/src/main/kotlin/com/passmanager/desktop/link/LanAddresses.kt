@@ -5,16 +5,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 
-/**
- * The address the phone can actually reach this machine at.
- *
- * "The first non-loopback IPv4" returns a Docker bridge, a VPN tunnel or a hypervisor switch
- * on most developer machines, and none of those is on the phone's Wi-Fi. So interfaces whose
- * names give them away are skipped, only private ranges are considered (the same rule the QR
- * itself enforces), and among those the home-network ranges rank first. IPv6 is left out on
- * purpose: link-local addresses need a zone the phone cannot know, and ULA on a home network
- * is rare enough that carrying it would mostly carry confusion.
- */
+/** Skips Docker, VPN and other virtual interfaces. No IPv6: a link-local address needs a zone the phone cannot know. */
 object LanAddresses {
 
     /** Up to three private IPv4 addresses, best first; empty if this machine has none. */

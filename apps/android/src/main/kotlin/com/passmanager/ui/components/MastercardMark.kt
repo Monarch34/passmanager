@@ -7,11 +7,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import com.passmanager.design.CardFaces
 
-/**
- * Mastercard's mark in its own colours, to be drawn untinted: the bundle has its shape in one
- * colour, as it has every brand's. The two discs stand on a thin edge of the card's ink, without
- * which the red one is lost on a red card (Ziraat, Akbank, HSBC).
- */
+/** Drawn untinted. The edge in the card's ink keeps the red disc visible on a red card. */
 val MastercardMark: ImageVector = ImageVector.Builder("mastercard", 24.dp, 24.dp, viewportWidth = 174f, viewportHeight = 174f)
     .part(CardFaces.ON_FACE, "M56 31a56 56 0 1 0 0 112a56 56 0 1 0 0-112z")
     .part(CardFaces.ON_FACE, "M118 31a56 56 0 1 0 0 112a56 56 0 1 0 0-112z")

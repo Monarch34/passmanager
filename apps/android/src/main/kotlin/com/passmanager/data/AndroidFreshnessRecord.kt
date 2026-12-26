@@ -8,15 +8,8 @@ import java.io.IOException
 import java.security.SecureRandom
 
 /**
- * The highest generation this phone opened, per vault (ADR-0014 §3): one file per vault in
- * `noBackupFilesDir/freshness`, holding the number as text.
- *
- * `noBackupFilesDir` because a backup that carried this record would carry it back together
- * with the vault it describes, and then an older vault would look current. The vault itself is
- * excluded from backup too; this keeps the record from ever being the thing that is restored.
- *
- * Root, or anything that can roll back this app's files, can roll this back with the vault.
- * Nothing an application keeps can stop that, and ADR-0014 says so.
+ * The highest generation this phone opened, per vault (ADR-0014 §3): one file each, the number as text.
+ * In `noBackupFilesDir`, because a record restored with its vault would make an older vault look current.
  */
 class AndroidFreshnessRecord(context: Context) : FreshnessRecord {
 
@@ -27,7 +20,7 @@ class AndroidFreshnessRecord(context: Context) : FreshnessRecord {
         return try {
             file.readText().trim().toLong()
         } catch (_: IOException) {
-            null // none recorded yet, or unreadable: the record answers null (FreshnessRecord)
+            null // none recorded yet, or unreadable
         } catch (_: NumberFormatException) {
             null
         }
@@ -45,14 +38,14 @@ class AndroidFreshnessRecord(context: Context) : FreshnessRecord {
                 stream.fd.sync()
             }
         } catch (_: IOException) {
-            // Best effort (FreshnessRecord): the old number stays.
+            // Best effort: the old number stays.
             temporary.delete()
             return
         }
         if (!temporary.renameTo(file)) temporary.delete()
     }
 
-    /** Only the core's ids name a file: 32 hex digits, so nothing else can reach a path. */
+    /** Only the core's ids, 32 hex digits, may become a path. */
     private fun fileFor(vaultId: String): File? =
         if (VaultId.matches(vaultId)) File(directory, vaultId) else null
 

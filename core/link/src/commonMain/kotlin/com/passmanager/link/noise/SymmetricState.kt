@@ -6,21 +6,7 @@ import com.passmanager.crypto.hash.sha256
 import com.passmanager.crypto.kdf.hkdfSha256
 import com.passmanager.crypto.wipe
 
-/**
- * A Noise `SymmetricState` (§5.2): the chaining key, the transcript hash, and the cipher
- * they feed.
- *
- * Everything that makes a Noise handshake more than "do a DH and hash it" is in the two
- * mixes here. `MixHash` folds every byte that crossed the wire — and the prologue, which
- * here is the QR the phone scanned — into `h`, so the two ends can only finish with equal
- * hashes if they saw identical transcripts; that hash is what the SAS is derived from.
- * `MixKey` ratchets the chaining key through HKDF at every DH, so each transport key
- * depends on every DH that came before it.
- *
- * Noise's HKDF is RFC 5869's with an empty `info` and two output blocks, which is exactly
- * what `core/crypto`'s `hkdfSha256` produces when asked for 64 bytes; there is no second
- * implementation here.
- */
+/** A Noise `SymmetricState` (§5.2). Noise's HKDF is RFC 5869's with an empty `info`, so `hkdfSha256` serves. */
 internal class SymmetricState(protocolName: String) {
 
     private var chainingKey: ByteArray
@@ -32,7 +18,7 @@ internal class SymmetricState(protocolName: String) {
     init {
         val name = protocolName.encodeToByteArray()
         require(name.size <= Sha256Length) { "protocol names longer than the hash are not used here" }
-        // Shorter than HASHLEN: the name padded with zeros, as §5.2 defines for this case.
+        // §5.2: a name shorter than the hash is padded with zeros.
         hash = ByteArray(Sha256Length).also { name.copyInto(it) }
         chainingKey = hash.copyOf()
     }
@@ -45,7 +31,6 @@ internal class SymmetricState(protocolName: String) {
         input.wipe()
     }
 
-    /** `ck, k = HKDF(ck, inputKeyMaterial)`; the key installs into [cipher] with a zero nonce. */
     fun mixKey(inputKeyMaterial: Secret) {
         val derived = hkdfSha256(inputKeyMaterial, salt = chainingKey, info = Empty, length = 2 * Sha256Length)
         derived.reveal { out ->
@@ -68,7 +53,7 @@ internal class SymmetricState(protocolName: String) {
         return plaintext
     }
 
-    /** Two fresh cipher states, one per direction; the chaining key is erased afterwards. */
+    /** One state per direction, first the initiator's. This state is destroyed. */
     fun split(): Pair<CipherState, CipherState> {
         val derived = Secret.of(Empty).use { hkdfSha256(it, salt = chainingKey, info = Empty, length = 2 * Sha256Length) }
         val first = CipherState()

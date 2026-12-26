@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A clock that is always later than every timestamp used here. */
+/** Later than every timestamp used here. */
 private const val Now = 1_800_000_000_000
 
 private const val T0 = 1_700_000_000_000
@@ -51,12 +51,7 @@ class TransferTest {
 
     private fun Device.titles() = session.items.map { it.payload.title }.sorted()
 
-    // ── The file itself ─────────────────────────────────────────────────────
-
-    /**
-     * More passes than the app's own exports ask for, in a memory small enough for a test:
-     * a cost the owner has not seen before, not a slow one.
-     */
+    /** Costlier than the app's own exports, in little memory so that the test is fast. */
     private val morePasses = Argon2Parameters(
         memoryKib = 8192,
         iterations = Argon2Parameters.Export.iterations + 1,
@@ -77,13 +72,11 @@ class TransferTest {
         val file = Secret.ofUtf8(OtherPassphrase).use { phone.session.export(it, morePasses).file }
         val elsewhere = device()
 
-        // Asked first, with the cost to show; a wrong passphrase cannot be told apart yet,
-        // because nothing was derived.
+        // A wrong passphrase gets the same answer: nothing was derived.
         val asked = assertIs<ImportRead.NeedsConsent>(elsewhere.read(file))
         assertEquals(morePasses, asked.cost)
         assertIs<ImportRead.NeedsConsent>(elsewhere.read(file, "not the passphrase at all"))
 
-        // A consent is to the cost that was shown, not to any cost.
         val other = morePasses.copy(iterations = morePasses.iterations + 1)
         assertIs<ImportRead.NeedsConsent>(
             Secret.ofUtf8(OtherPassphrase).use { elsewhere.session.readWithConsent(FileInMemory(file), it, Now, other) },
@@ -102,12 +95,8 @@ class TransferTest {
         phone.session.save(note("Bank"))
         val file = phone.exportWith()
 
-        // Readable by the reader that already exists, which is the whole point of not
-        // inventing a second format.
         assertIs<com.passmanager.format.VaultParse.Sealed>(com.passmanager.format.PmVault.parse(file))
 
-        // And sealed under a key drawn for this file alone: an export is a snapshot, not a
-        // spare key, so the vault's own passphrase must not open it.
         val elsewhere = device()
         assertIs<ImportRead.WrongPassphrase>(elsewhere.read(file, TestPassphrase))
     }
@@ -139,12 +128,8 @@ class TransferTest {
         assertIs<ImportRead.Damaged>(phone.read(file.copyOf(file.size - 20)))
     }
 
-    // ── The merge, case by case ─────────────────────────────────────────────
-
     @Test
     fun `re-importing your own export changes nothing`() {
-        // The property that makes an export safe to keep: agreeing to it twice is the same
-        // as agreeing to it once, and never costs an edit made since.
         val phone = device()
         phone.session.save(note("Bank"))
         val file = phone.exportWith()
@@ -190,7 +175,6 @@ class TransferTest {
         phone.session.save(note("Old name", id, at = T0))
         val stale = phone.exportWith()
 
-        // The file is older than the vault: the vault keeps what it has.
         phone.session.save(note("New name", id, at = T2))
         assertIs<ImportRead.Ready>(phone.read(stale)).also {
             assertTrue(it.preview.isEmpty)
@@ -199,7 +183,6 @@ class TransferTest {
         }
         assertEquals(listOf("New name"), phone.titles())
 
-        // And the other way round: a file newer than the vault replaces it.
         val fresh = phone.exportWith()
         val other = device()
         other.session.save(note("Old name", id, at = T0))
@@ -223,7 +206,6 @@ class TransferTest {
 
     @Test
     fun `a file that simply omits an item does not delete it`() {
-        // Absence is not an event. Only a tombstone removes anything.
         val phone = device()
         phone.session.save(note("Bank"))
         val file = phone.exportWith()
@@ -245,8 +227,6 @@ class TransferTest {
         val other = device()
         other.session.save(note("Closed account", id, at = T0))
         val read = assertIs<ImportRead.Ready>(other.read(file))
-        // Named, not counted: this is the only outcome that destroys something the owner can
-        // currently see, and there is no undo.
         assertEquals(listOf("Closed account"), read.preview.removed.map { it.payload.title })
         read.apply()
         assertEquals(emptyList(), other.titles())
@@ -261,8 +241,6 @@ class TransferTest {
         val fileWithTombstone = source.exportWith()
 
         val other = device()
-        // Edited here at T2, after the other copy deleted it at T1. An edit is the more
-        // deliberate act and the more recent one.
         other.session.save(note("Account, still wanted", id, at = T2))
         assertIs<ImportRead.Ready>(other.read(fileWithTombstone)).also {
             assertTrue(it.preview.removed.isEmpty(), "a stale deletion removed a newer edit")
@@ -273,7 +251,6 @@ class TransferTest {
 
     @Test
     fun `R-IMPORT-11 a deletion is not undone by importing a file made before it and is counted`() {
-        // The resurrection window tombstones exist to close.
         val id = ItemId.random()
         val source = device()
         source.session.save(note("Account", id, at = T0))
@@ -297,24 +274,20 @@ class TransferTest {
         val other = device()
         other.session.save(note("Genuine", id, at = T0))
         assertIs<ImportRead.Ready>(other.read(file)).apply()
-        // It wins once — its clamped time is `now`, which does beat a genuine older edit.
+        // It wins once: clamped to now, it still beats an older edit.
         assertEquals(listOf("Forged"), other.titles())
 
-        // The point is that it is frozen at import rather than staying in the future: the
-        // very next real edit beats it. Clamping only at comparison would have left it
-        // winning against every edit forever.
+        // But it is stored clamped, so the next real edit beats it.
         val survivor = other.session.items.single()
         assertTrue(survivor.updatedAt <= Now, "the forged time was stored unclamped")
     }
 
     @Test
     fun `a file that contradicts itself is folded rather than guessed at`() {
-        // An identifier both present and deleted. The same rule that decides between the two
-        // sides decides within one first, so no case downstream has to cope with it.
         val id = ItemId.random()
         val source = device()
         source.session.save(note("Present", id, at = T2))
-        // Deleted earlier than it was written: the item is the later event and survives.
+        // The save below drops this tombstone, so the file holds only the item.
         source.session.delete(id, now = T0)
         source.session.save(note("Present", id, at = T2))
         val file = source.exportWith()
@@ -326,8 +299,6 @@ class TransferTest {
 
     @Test
     fun `a merge never invents a payload`() {
-        // Both sides are Banks with different histories. The winner must be exactly one of
-        // them, not a combination neither device ever wrote.
         val id = ItemId.random()
         fun bank(password: String, history: List<String>, at: Long) = VaultItem(
             id = id, createdAt = T0, updatedAt = at,
@@ -350,8 +321,6 @@ class TransferTest {
         assertEquals("newer", result.password.reveal { it })
         assertEquals(listOf("b"), result.previousPasswords.map { it.reveal { text -> text } })
     }
-
-    // ── Attachments ─────────────────────────────────────────────────────────
 
     @Test
     fun `attachments travel with an export and arrive readable`() {
@@ -395,8 +364,6 @@ class TransferTest {
 
     @Test
     fun `an attachment survives its item losing the merge`() {
-        // The owner did not lose — only one of its payloads did. ItemId is unchanged by
-        // supersession, so the attachment still has an owner.
         val id = ItemId.random()
         val source = device()
         source.session.save(note("Older", id, at = T0))
@@ -441,17 +408,13 @@ class TransferTest {
         }
         val file = phone.exportWith()
 
-        // Strip the last record. Everything left is authentic; the set is not what the body
-        // says it is, and importing "most of" a backup silently is how someone finds out
-        // years later that a scan is missing.
+        // What is left is authentic, but it is not the set the body names.
         val truncated = withoutLastRecord(file)
         val other = device()
         assertIs<ImportRead.Incomplete>(other.read(truncated))
     }
 
-    // ── Damaged attachments ─────────────────────────────────────────────────
-
-    /** An entry with two attachments, and the entry's id. */
+    /** Returns the id of the entry holding them. */
     private fun Device.addTwoScans(): ItemId {
         val item = note("Passport")
         session.save(item)
@@ -465,11 +428,11 @@ class TransferTest {
 
     private fun Device.ready(file: ByteArray) = assertIs<ImportRead.Ready>(read(file))
 
-    /** How many of [id]'s attachments open, rather than only being listed. */
+    /** Those that open, not only those listed. */
     private fun Device.openable(id: ItemId) =
         session.attachments(id).count { session.openAttachment(it.id)?.destroy() != null }
 
-    /** One flipped bit at the end of an attachment: its details still open, its content does not. */
+    /** Flips the last bit: the details still open, the content does not. */
     private fun Device.damageFirstScan() {
         val id = blobs.files.keys.first()
         blobs.files[id] = flipped(blobs.files.getValue(id), blobs.files.getValue(id).size - 1)
@@ -519,7 +482,7 @@ class TransferTest {
         val phone = device()
         phone.addTwoScans()
         val file = phone.exportWith()
-        // Past the record's own header, the magic, the version and the identifier.
+        // Past the record's header, the magic, the version and the id.
         val insideWrappedKey = withoutLastRecord(file).size + 5 + 4 + 1 + 16 + 20
 
         val preview = device().ready(flipped(file, insideWrappedKey)).preview
@@ -601,8 +564,6 @@ class TransferTest {
         assertEquals(0, reads)
     }
 
-    // ── What an interrupted write leaves ────────────────────────────────────
-
     @Test
     fun `R-ATTACH-07 unlock sweep removes a file when its attachment was never finished`() {
         val phone = device()
@@ -623,7 +584,7 @@ class TransferTest {
         assertTrue(phone.blobs.unfinished.isEmpty())
     }
 
-    /** Drops the final record, leaving every remaining record intact and authentic. */
+    /** Every remaining record stays intact and authentic. */
     private fun withoutLastRecord(file: ByteArray): ByteArray {
         var offset = 31
         val slots = file[offset].toInt() and 0xff
@@ -641,8 +602,6 @@ class TransferTest {
         }
         return file.copyOf(lastStart)
     }
-
-    // ── Using it wrongly ────────────────────────────────────────────────────
 
     @Test
     fun `an import cannot be applied twice`() {
@@ -722,7 +681,6 @@ class ChangePassphraseTest {
 
     @Test
     fun `the wrong current passphrase changes nothing`() {
-        // An unlocked phone on a desk must not be enough to lock its owner out.
         val (store, session) = open()
         assertFalse(session.change("not the passphrase", "second passphrase"))
 
@@ -733,9 +691,6 @@ class ChangePassphraseTest {
 
     @Test
     fun `the vault key survives so a second way in keeps working`() {
-        // The whole point of the two-key model: a copy of the vault key held behind a
-        // biometric gate must still open the vault after a passphrase change, without being
-        // registered again.
         val (store, session) = open()
         val keptKey = session.useVaultKey { Secret.of(it.toByteArray()) }
         assertTrue(session.change("first passphrase", "second passphrase"))
@@ -780,7 +735,6 @@ class ChangePassphraseTest {
             },
         )
 
-        // Not one byte, because the vault key they are wrapped under did not change.
         assertEquals(bytesBefore, blobs.read(stored.id).toList())
         assertEquals(
             content.toList(),

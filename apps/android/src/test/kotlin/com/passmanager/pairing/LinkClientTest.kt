@@ -14,10 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/**
- * The phone's sockets against the desktop's real machine, over TCP on loopback: the sequence
- * diagram of ADR-0001 with threads, a wall clock and a network stack in the way.
- */
+/** Against the desktop's real machine, over TCP on loopback. */
 class LinkClientTest {
 
     private val items = listOf(
@@ -40,6 +37,7 @@ class LinkClientTest {
             dial = desktop.dialler(),
             onOutputs = { outputs.addAll(it) },
             onUnreachable = { unreachable.countDown() },
+            clock = ::elapsedMillis,
         )
 
         init {

@@ -21,33 +21,19 @@ import com.passmanager.link.wire.Payload
 import com.passmanager.link.wire.PayloadCodec
 
 /**
- * The phone's side of a link session, from a scanned QR to the last password.
+ * The phone's side of a link session; a pure state machine like [DesktopLink].
  *
- * The same shape as [DesktopLink] — bytes and time in, outputs out, no platform — so the
- * Android application and, later, the iOS application drive the same object over their own
- * sockets, and a test drives it against the desktop machine with no socket at all.
+ * Everything that protects the vault is enforced here, not on the desktop: the code check, the SAS confirmation, one
+ * approval per request, and the caps.
  *
- * ### What the phone decides
- *
- * Everything that protects the vault is decided here, not on the desktop: the code is
- * drawn and checked here; the SAS is confirmed by the user here; every password leaves only
- * after [approve], and every whole entry only after [approveEntry], is called for that
- * request; and the caps — how many in a session, the cooldown, one request at a time, only
- * ids that were listed — are enforced here before the application is even asked. A desktop
- * that misbehaves gets `Denied`, and a desktop that violates the protocol gets `Bye`.
- *
- * ### Phases
- *
- * `Handshaking → AwaitingHelloAck → ShowingCode → AwaitingConfirm → Ready ⇄ Suspended →
- * Ended`. A resume skips the code and the confirmation: the desktop's static key from the
- * original QR authenticates it again.
+ * `Handshaking → AwaitingHelloAck → ShowingCode → AwaitingConfirm → AwaitingReady → Ready ⇄ Suspended → Ended`. A
+ * resume skips the code and the SAS: the static key in the original QR authenticates the desktop again.
  */
 public class PhoneLink(
     private val qr: LinkQr,
     private val qrText: String,
     private val settings: LinkSettings = LinkSettings(),
     now: Long,
-    /** This phone's name as its owner set it, said in `Hello` so the desktop can show it. */
     private val deviceName: String? = null,
 ) {
 
@@ -65,22 +51,16 @@ public class PhoneLink(
     public enum class EndReason { Closed, Locked, SasMismatch, CodeExpired, VerifyFailed, DesktopEnded, Lost, Protocol }
 
     public sealed interface Output {
-        /** Bytes to write to the socket, already framed. */
         public class Send(public val bytes: ByteArray) : Output
         public data object Close : Output
-        /** Show this code; the user types it on the desktop. */
         public class ShowCode(public val code: String, public val expiresAt: Long) : Output
-        /** The code was right on the desktop's side; ask the user whether the desktop shows this SAS. */
         public class ConfirmSas(public val sas: String, public val desktopName: String) : Output
         public data object SessionReady : Output
         public data object Resumed : Output
         public data object Suspended : Output
-        /** The desktop wants the entry list; answer with [provideItems]. */
+        /** Answer with [provideItems]. */
         public data object ListRequested : Output
-        /**
-         * The desktop wants one password, or the [whole] entry; answer with [approve] or
-         * [approveEntry], whichever was asked for, or with [deny].
-         */
+        /** Answer with [approve], or [approveEntry] when [whole], or with [deny]. */
         public class ApprovalRequested(
             public val req: Int,
             public val itemId: String,
@@ -88,11 +68,7 @@ public class PhoneLink(
             public val desktopName: String,
             public val sas: String,
         ) : Output
-        /**
-         * Request [req] is over without the user's answer: it timed out, or the connection or
-         * the session went away under it. The approval sheet comes down; an [approve] for it
-         * now would be ignored, and the screen should not offer one.
-         */
+        /** Request [req] ended without the user's answer; take the approval sheet down. */
         public class ApprovalWithdrawn(public val req: Int) : Output
         public class Ended(public val reason: EndReason) : Output
     }
@@ -112,18 +88,22 @@ public class PhoneLink(
     private var resumeToken: String? = null
     private var phaseEnteredAt = now
     private var suspendedAt = 0L
+    /** When the last message from the desktop came. */
+    private var heardAt = now
+    /** From `HelloAck.heartbeatSec`: a desktop silent for longer is gone. */
+    private var silenceMs = 0L
 
-    /** The desktop's `HelloAck.pageBytes`, no more than it will accept. */
+    /** The desktop's `HelloAck.pageBytes`, capped at what it can decode. */
     private var pageBytes = PayloadCodec.MaxJsonBytes
 
-    /** The desktop said it shows entries that have no password. */
+    /** The desktop shows entries that have no password. */
     private var takesWholeEntries = false
 
-    /** The entries of the last listing: whether each has a password, by id. */
+    /** From the last listing: id to whether it has a password. */
     private var listed: Map<String, Boolean> = emptyMap()
-    /** Null until the first listing or password: a sentinel like `Long.MIN_VALUE` overflows the subtraction. */
+    /** Null means never. A sentinel such as `Long.MIN_VALUE` would overflow the subtraction. */
     private var lastListAt: Long? = null
-    /** Passwords and whole entries together: a whole entry has the password in it. */
+    /** Whole entries count too. */
     private var passwordsServed = 0
     private var lastPasswordAt: Long? = null
     private var pending: Pending? = null
@@ -131,15 +111,11 @@ public class PhoneLink(
 
     private class Pending(val req: Int, val whole: Boolean)
 
-    // ── Connection lifecycle ────────────────────────────────────────────────
-
-    /** The socket connected; returns the first handshake message to send. */
     public fun start(now: Long): List<Output> {
         check(phase == Phase.Handshaking) { "already started" }
         return beginHandshake(now)
     }
 
-    /** The socket reconnected after a drop; the session resumes if the desktop still has it. */
     public fun reconnect(now: Long): List<Output> {
         if (phase != Phase.Suspended) return listOf(Output.Close)
         if (now - suspendedAt > settings.resumeWindowMs) return end(EndReason.Lost, notifyDesktop = false)
@@ -174,19 +150,23 @@ public class PhoneLink(
                     suspendedAt = now
                     val out = ArrayList<Output>()
                     withdrawPending(out)
-                    // The desktop cleared its list on the drop and will ask again on resume;
-                    // the listing cooldown is about repeated asks on one connection.
+                    // The desktop asks for the list again right after a resume; the cooldown must not refuse it.
                     lastListAt = null
                     out += Output.Suspended
                     out
                 } else emptyList()
             }
             is Phase.Ended -> emptyList()
+            Phase.Handshaking, Phase.AwaitingHelloAck -> if (resumeToken == null) {
+                end(EndReason.Lost, notifyDesktop = false)
+            } else {
+                // A redial that failed halfway. The time since the loss runs on.
+                phase = Phase.Suspended
+                listOf(Output.Suspended)
+            }
             else -> end(EndReason.Lost, notifyDesktop = false)
         }
     }
-
-    // ── User and application actions ────────────────────────────────────────
 
     public fun confirmSas(now: Long): List<Output> {
         if (phase !is Phase.AwaitingConfirm) return emptyList()
@@ -200,11 +180,7 @@ public class PhoneLink(
         return end(EndReason.SasMismatch, notifyDesktop = true)
     }
 
-    /**
-     * The application's answer to [Output.ListRequested]: every entry, paged here. A desktop
-     * that cannot ask for a whole entry could do nothing with one that has no password,
-     * and is not sent it.
-     */
+    /** Entries without a password are left out for a desktop that cannot ask for whole entries. */
     public fun provideItems(items: List<Item>, now: Long): List<Output> {
         if (phase != Phase.Ready) return emptyList()
         val accepted = items.filter { it.isWellFormed() && (it.hasPassword || takesWholeEntries) }.take(settings.maxItems)
@@ -217,7 +193,7 @@ public class PhoneLink(
         return out
     }
 
-    /** The user approved sending [password] for request [req]. [password] is consumed and destroyed here. */
+    /** [password] is consumed and destroyed here. */
     public fun approve(req: Int, password: Secret, now: Long): List<Output> {
         if (!isPending(req, whole = false)) {
             password.destroy()
@@ -226,11 +202,11 @@ public class PhoneLink(
         pending = null
         passwordsServed++
         lastPasswordAt = now
-        // `use`, so that a password too long to send is destroyed as well as refused.
+        // `use` destroys the password even when encodeSecret refuses it as too long.
         return listOf(seal(password.use { PayloadCodec.encodeSecret(req, it) }))
     }
 
-    /** The user approved sending the whole [entry] for request [req]. [entry] is consumed and destroyed here. */
+    /** [entry] is consumed and destroyed here. */
     public fun approveEntry(req: Int, entry: EntryFields, now: Long): List<Output> {
         if (!isPending(req, whole = true)) {
             entry.destroy()
@@ -263,7 +239,6 @@ public class PhoneLink(
     private fun isPending(req: Int, whole: Boolean): Boolean =
         phase == Phase.Ready && pending?.let { it.req == req && it.whole == whole } == true
 
-    /** The vault locked. The desktop is told to clear everything and the session ends. */
     public fun locked(now: Long): List<Output> {
         if (phase is Phase.Ended) return emptyList()
         val out = ArrayList<Output>()
@@ -274,20 +249,23 @@ public class PhoneLink(
 
     public fun end(now: Long): List<Output> = end(EndReason.Closed, notifyDesktop = true)
 
-    // ── Time ────────────────────────────────────────────────────────────────
-
     public fun tick(now: Long): List<Output> {
         val out = ArrayList<Output>()
         when (val current = phase) {
             Phase.Handshaking, Phase.AwaitingHelloAck ->
                 if (now - phaseEnteredAt > settings.handshakeDeadlineMs + settings.helloDeadlineMs) {
-                    out += end(EndReason.Lost, notifyDesktop = false)
+                    out += Output.Close
+                    out += disconnected(now)
                 }
             is Phase.ShowingCode -> if (now > current.expiresAt) out += end(EndReason.CodeExpired, notifyDesktop = true)
             is Phase.AwaitingConfirm, Phase.AwaitingReady ->
                 if (now - phaseEnteredAt > settings.confirmDeadlineMs) out += end(EndReason.CodeExpired, notifyDesktop = true)
-            Phase.Ready -> pending?.let { asked ->
-                if (now - pendingSince > settings.approvalTimeoutMs) {
+            Phase.Ready -> {
+                val asked = pending
+                if (now - heardAt > silenceMs) {
+                    out += Output.Close
+                    out += disconnected(now)
+                } else if (asked != null && now - pendingSince > settings.approvalTimeoutMs) {
                     withdrawPending(out)
                     out += send(LinkMsg.Denied(asked.req, DeniedCode.Timeout))
                 }
@@ -297,8 +275,6 @@ public class PhoneLink(
         }
         return out
     }
-
-    // ── Frames ──────────────────────────────────────────────────────────────
 
     private fun beginHandshake(now: Long): List<Output> {
         val handshake = NkHandshake.initiator(qr.staticKey(), prologue())
@@ -324,11 +300,11 @@ public class PhoneLink(
         }
 
         val plaintext = transport.decrypt(frame) ?: return fail(out)
+        heardAt = now
         val decoded = PayloadCodec.decode(plaintext)
         plaintext.destroy()
         when (decoded) {
-            // Sealed under the session's keys, so the desktop wrote it: say so before ending, or
-            // the desktop would wait for a resume that cannot come.
+            // Authenticated, so the desktop wrote it. Say so before ending, or it would wait for a resume.
             Decoded.Malformed -> {
                 out += send(LinkMsg.Error(ErrorCode.Malformed))
                 out += end(EndReason.Protocol, notifyDesktop = false)
@@ -336,7 +312,6 @@ public class PhoneLink(
             Decoded.Unsupported -> out += send(LinkMsg.Error(ErrorCode.Unsupported))
             is Decoded.Ok -> when (val payload = decoded.payload) {
                 is Payload.Message -> handle(payload.message, now, out)
-                // The phone never receives a secret; one arriving is a protocol violation.
                 is Payload.SecretFrame -> {
                     payload.password.destroy()
                     out += end(EndReason.Protocol, notifyDesktop = true)
@@ -373,6 +348,7 @@ public class PhoneLink(
     private fun helloAck(ack: LinkMsg.HelloAck, now: Long, out: MutableList<Output>) {
         if (phase != Phase.AwaitingHelloAck) return protocol(out)
         pageBytes = ack.pageBytes.coerceAtMost(PayloadCodec.MaxJsonBytes)
+        silenceMs = settings.missedHeartbeats * ack.heartbeatSec.coerceIn(HeartbeatSec) * 1_000L
         takesWholeEntries = Capability.WholeEntry in ack.caps
         if (ack.verify) {
             val code = drawCode()
@@ -424,7 +400,6 @@ public class PhoneLink(
             pending != null -> DeniedCode.Busy
             passwordsServed >= settings.maxPasswordsPerSession -> DeniedCode.RateLimited
             lastPasswordAt?.let { now - it < settings.passwordCooldownMs } == true -> DeniedCode.RateLimited
-            // An entry listed without a password has only the whole of itself to give.
             if (whole) id !in listed else listed[id] != true -> DeniedCode.NotFound
             else -> null
         }
@@ -437,29 +412,26 @@ public class PhoneLink(
         out += Output.ApprovalRequested(req, id, whole, qr.name, sas ?: "")
     }
 
-    // ── Plumbing ────────────────────────────────────────────────────────────
-
     private fun prologue(): ByteArray = ("pmlink/2" + qrText).encodeToByteArray()
 
-    /** Six uniformly random digits, by rejection sampling so no digit is favoured. */
+    /** Rejection sampling, so that every code is equally likely. */
     private fun drawCode(): String {
         while (true) {
             val bytes = secureRandomBytes(4)
             val value = ((bytes[0].toLong() and 0xff) shl 24) or ((bytes[1].toLong() and 0xff) shl 16) or
                 ((bytes[2].toLong() and 0xff) shl 8) or (bytes[3].toLong() and 0xff)
             bytes.wipe()
-            // 4_294_000_000 is the largest multiple of 10^6 below 2^32.
             if (value < 4_294_000_000L) return (value % 1_000_000).toString().padStart(Sas.Digits, '0')
         }
     }
 
-    /** A protocol violation after the handshake: say so, then end. */
+    /** After the handshake: the desktop is told why. */
     private fun protocol(out: MutableList<Output>) {
         out += send(LinkMsg.Error(ErrorCode.Unexpected))
         out += end(EndReason.Protocol, notifyDesktop = false)
     }
 
-    /** A failure the peer is told nothing about: a bad frame, a failed handshake. */
+    /** A bad frame or a failed handshake: the peer is told nothing. */
     private fun fail(out: MutableList<Output>) {
         out += end(EndReason.Protocol, notifyDesktop = false)
     }
@@ -484,7 +456,6 @@ public class PhoneLink(
         return out
     }
 
-    /** Drops the request in flight, if there is one, and says so to the application. */
     private fun withdrawPending(out: MutableList<Output>) {
         val req = (pending ?: return).req
         pending = null
@@ -493,10 +464,15 @@ public class PhoneLink(
 
     private fun send(message: LinkMsg): Output = seal(PayloadCodec.encode(message))
 
-    /** [plaintext] as a frame to write; it is wiped, whatever it held. */
+    /** [plaintext] is wiped here. */
     private fun seal(plaintext: ByteArray): Output {
         val frame = Framing.encode(keys!!.encrypt(plaintext))
         plaintext.wipe()
         return Output.Send(frame)
+    }
+
+    private companion object {
+        /** What the phone believes of `HelloAck.heartbeatSec`. */
+        val HeartbeatSec = 10..120
     }
 }

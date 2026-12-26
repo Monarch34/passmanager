@@ -27,12 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
-/**
- * Letters that are part of a small drawing stay inside it at Android's largest text size.
- *
- * The drawings keep their size when the text grows, so letters that grew with it would break
- * onto a second line or be cut off at the drawing's edge.
- */
+/** The drawings keep their size when the text grows, so letters that grew would wrap or be cut off. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk], qualifiers = "w360dp-h640dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -63,8 +58,7 @@ class DrawingLettersTest {
         assertEquals(2, drawn.size, "the row and the tile are both drawn")
         drawn.forEach { (what, layout) ->
             assertEquals(1, layout.lineCount, "$what stays on one line")
-            // Not hasVisualOverflow: that also counts a line laid out at the drawing's width and
-            // then drawn narrower, which is what a short word in a wide box always is.
+            // Not hasVisualOverflow, which is also true of a short word in a wide box.
             assertFalse(layout.didOverflowHeight, "$what is not cut off at the bottom of its drawing")
         }
     }
@@ -81,7 +75,6 @@ class DrawingLettersTest {
         rule.onNodeWithTag("card").assertHeightIsEqualTo(95.dp)
     }
 
-    /** Android's font-size setting reaches 2.0; a screen has to hold at that. */
     private fun atLargestText(content: @Composable () -> Unit) {
         rule.setContent {
             PassManagerTheme(false) {

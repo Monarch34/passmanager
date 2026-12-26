@@ -1,7 +1,7 @@
 # PassManager
 
 A password manager that keeps everything on your phone. No account, no server, no sync: your
-passwords are in one encrypted file on the phone, and your computer asks for them one at a time.
+passwords are in an encrypted vault on the phone, and your computer asks for them one at a time.
 
 <p align="center">
   <picture>
@@ -37,7 +37,8 @@ Download the files from [Releases](../../releases/latest).
 ### On the phone
 
 1. Open the [latest release](../../releases/latest) in the phone's browser and download the `.apk`.
-2. Open the downloaded file. Android asks whether this browser may install apps; allow it.
+2. Open the downloaded file. Android asks whether this browser may install apps; allow it. It may also warn
+   you, because the app does not come from Google Play.
 3. Tap **Install**, then open PassManager.
 4. Choose a passphrase of at least 15 characters. A few unrelated words are easy to remember and hard
    to guess.
@@ -52,8 +53,8 @@ Download the files from [Releases](../../releases/latest).
 sudo dnf install ./passmanager-desktop-*.rpm
 ```
 
-Then open **PassManager** from the applications menu. For Debian and Ubuntu you can [build the package yourself](#build-it-yourself); there is no Windows or
-macOS version yet.
+Then open **PassManager** from the applications menu. For Debian and Ubuntu you can
+[build the package yourself](#build-it-yourself); there is no Windows or macOS version yet.
 
 ### Updating
 
@@ -65,6 +66,7 @@ Install the new file over the old version. Your vault stays as it is.
 - [Using your computer](docs/computer.md): pairing, copying a password, what to do when it does not connect
 - [Security](docs/security.md): how your passwords are protected, what the app cannot protect you from, and
   how to check a download
+- [Privacy](docs/privacy.md): what the apps handle and where it stays
 
 ## Questions and problems
 
@@ -73,8 +75,10 @@ problem, please [report it privately](../../security/advisories/new) instead.
 
 ## Build it yourself
 
-You need the Android SDK, for the desktop app too, because Gradle configures every module at once. Set
-`ANDROID_HOME`, or write `sdk.dir=…` in `local.properties`. Gradle downloads JDK 17 if it is missing.
+You need Java 17 or newer to start Gradle; it downloads JDK 17 for the build if you have another version.
+You also need the Android SDK, for the desktop app too, because Gradle configures every module at once. Set
+`ANDROID_HOME`, or write `sdk.dir=…` in `local.properties`. `packageRpm` needs `rpmbuild`; `packageDeb` needs
+`dpkg-deb` and `fakeroot`.
 
 ```bash
 ./gradlew :apps:android:assembleDebug    # a test app that installs beside the real one

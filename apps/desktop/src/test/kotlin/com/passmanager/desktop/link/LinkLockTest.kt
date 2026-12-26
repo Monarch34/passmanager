@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
-/** What a lock leaves behind: on the clipboard, and on the screen. */
 class LinkLockTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

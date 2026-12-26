@@ -8,7 +8,7 @@ import kotlin.time.TimeMark
 
 class SuspendedPaneTest {
 
-    /** An end that stays [seconds] away, however long the test takes. */
+    /** Stays [seconds] away, however long the test takes. */
     private fun endingIn(seconds: Int) = object : TimeMark {
         override fun elapsedNow() = -seconds.seconds
     }

@@ -5,11 +5,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Whether a Linux desktop prefers dark, from the settings portal that GNOME and KDE both answer.
- * Blocks for the 20 ms that takes, a second at most. Null is no answer.
+ * From the settings portal of GNOME and KDE; null when there is no answer. Blocks for a second at most.
  *
- * The toolkit's own answer needs `libdbus-1.so`, a file only the development package installs, so
- * on an ordinary Linux it says "unknown", and "System" always meant light.
+ * The toolkit's own answer needs `libdbus-1.so`, which only the development package installs.
  */
 fun desktopPrefersDark(): Boolean? = try {
     val process = ProcessBuilder(
@@ -21,17 +19,13 @@ fun desktopPrefersDark(): Boolean? = try {
     val reply = process.inputStream.bufferedReader().readText()
     reply.takeIf { process.waitFor(1, TimeUnit.SECONDS) && process.exitValue() == 0 }?.let(::prefersDark)
 } catch (_: IOException) {
-    // No gdbus: Windows, macOS, or a desktop this cannot be put to.
+    // No gdbus: not Linux, or a desktop without it.
     null
 }
 
-/** What a [reply] means as `gdbus` prints it: 1 is dark, 2 light, and 0, no preference, is light too. */
+/** [reply] is what `gdbus` prints: 1 is dark, 2 is light, 0 is no preference and counts as light. */
 internal fun prefersDark(reply: String): Boolean? =
     Regex("'color-scheme': <uint32 (\\d)>").find(reply)?.let { it.groupValues[1] == "1" }
 
-/**
- * How many pixels the desktop wants for each one an X window means: 2 in GNOME on a screen at 125% or
- * 150%, where Java says 1 and the window comes out at half its size. It is the number GTK goes by,
- * from XSETTINGS, which is not one desktop's own. Null where nobody says.
- */
+/** GTK's window scale: 2 in GNOME at 125% or 150%, where Java says 1 and would draw at half size. Null when unknown. */
 fun desktopScale(): Int? = Toolkit.getDefaultToolkit().getDesktopProperty("gnome.Gdk/WindowScalingFactor") as? Int

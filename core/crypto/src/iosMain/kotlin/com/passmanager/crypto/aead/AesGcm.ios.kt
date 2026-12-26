@@ -14,14 +14,7 @@ import platform.CoreCrypto.kCCOptionECBMode
 import platform.CoreCrypto.kCCSuccess
 import platform.posix.size_tVar
 
-/**
- * AES-256-GCM on Apple: CommonCrypto's AES block inside the common [GcmConstruction].
- *
- * Apple exposes no complete AES-GCM that Kotlin can call. Every AES block here is Apple's;
- * the counter arithmetic, the authenticator and the framing are [GcmConstruction]'s, which
- * the JVM tests against NIST's vectors and its own GCM (ADR-0015). What only a Mac can test
- * is this file: the call into CommonCrypto.
- */
+/** Apple gives Kotlin AES but no AES-GCM, so CommonCrypto's AES runs inside [GcmConstruction]. */
 @OptIn(ExperimentalForeignApi::class)
 private val AppleGcm = GcmConstruction(::encryptBlocks)
 
@@ -39,12 +32,7 @@ internal actual fun platformAesGcmOpen(
     associatedData: ByteArray,
 ): ByteArray? = AppleGcm.open(key, nonce, sealed, associatedData)
 
-/**
- * AES over whole blocks with no chaining and no padding — the raw block cipher, which is
- * all GCM needs from it. ECB is unsafe as a mode and is not being used as one here: every
- * block encrypted through this function is a distinct counter value, the zero block for the
- * hash subkey, or the initial counter for the tag's mask.
- */
+/** AES of each block. ECB leaks nothing here: GCM only passes counter blocks and the zero block. */
 @OptIn(ExperimentalForeignApi::class)
 private fun encryptBlocks(key: ByteArray, input: ByteArray): ByteArray {
     val output = ByteArray(input.size)
@@ -66,9 +54,7 @@ private fun encryptBlocks(key: ByteArray, input: ByteArray): ByteArray {
                 }
             }
         }
-        // Checked rather than assumed, for the same reason the random generator checks its
-        // status: the failure mode is a buffer of zeros that every caller would treat as
-        // ciphertext.
+        // Unchecked, a failure would hand back zeros that look like ciphertext.
         check(status == kCCSuccess) { "CCCrypt(AES-ECB) failed with status $status" }
         check(produced.value.toInt() == output.size) {
             "CCCrypt(AES-ECB) wrote ${produced.value} bytes, expected ${output.size}"

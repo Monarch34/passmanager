@@ -4,25 +4,10 @@ import com.passmanager.crypto.Secret
 import com.passmanager.crypto.kdf.hkdfSha256
 
 /**
- * The short authentication string both screens show after the code is verified.
+ * The six digits both screens show once the code is verified, derived from the handshake hash and the code.
  *
- * Six decimal digits derived from two things: the handshake hash — Noise's channel-binding
- * value (§11.2), equal on both ends only if they saw the same transcript — and the six-digit
- * code the phone drew. Binding the code is what defeats a relay: an attacker sitting between
- * the two, with one handshake toward each, would otherwise choose its ephemeral toward the
- * desktop until the two hashes yield the same six digits, and a few hundred thousand
- * handshakes is an afternoon on a LAN. With the code in the derivation, both handshakes are
- * fixed before the attacker learns the code, so its SAS on the desktop is random relative
- * to the phone's and the comparison fails with probability 1 − 10^-6.
- *
- * The consequence for the flow: the desktop can show the SAS only after the code has been
- * typed, and the phone shows it after the code is verified; the user then confirms on the
- * phone that the two match. Six digits is the length people compare correctly at a glance;
- * a longer string is read less carefully, not more.
- *
- * The SAS and the code are two different checks. The code proves the desktop's operator can
- * see the phone; the SAS proves the two ends share a transcript. Neither can do the other's
- * job, and this derivation is the one place they meet.
+ * The code must be part of it: over the hash alone, a relay in the middle could try ephemeral keys until both sides
+ * showed the same six digits. With it, both handshakes are fixed before the attacker learns the code.
  */
 public object Sas {
 
@@ -30,7 +15,6 @@ public object Sas {
 
     private val Salt = "pmlink/2 sas".encodeToByteArray()
 
-    /** The digits, zero-padded, for a completed handshake and a verified code. */
     public fun from(handshakeHash: ByteArray, code: String): String {
         require(handshakeHash.size == 32) { "a handshake hash is 32 bytes" }
         require(code.length == Digits && code.all { it in '0'..'9' }) { "a code is six digits" }
@@ -43,7 +27,7 @@ public object Sas {
         return (value % 1_000_000).toString().padStart(Digits, '0')
     }
 
-    /** `274913` shown as `27 49 13`: pairs are easier to compare across two screens. */
+    /** `274913` as `27 49 13`: pairs are easier to compare. */
     public fun display(sas: String): String {
         require(sas.length == Digits && sas.all { it in '0'..'9' }) { "not a SAS" }
         return sas.chunked(2).joinToString(" ")

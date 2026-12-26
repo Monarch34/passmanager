@@ -37,13 +37,7 @@ import com.passmanager.domain.item.CardNumber
 import com.passmanager.ui.theme.FieldShape
 import java.time.YearMonth
 
-/**
- * A card's expiry: typed as the card prints it, or turned to on the platform's own rollers, which
- * the button at the row's end opens under it. They start from the date in the field, or from this
- * month while there is none.
- *
- * [onWhole] is called when typing has made a whole date, for the cursor to go on.
- */
+/** Typed as the card prints it, or turned to on rollers. [onWhole] is called when typing has made a whole date. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExpiryField(
@@ -54,7 +48,7 @@ fun ExpiryField(
     error: String? = null,
 ) {
     var rolling by remember { mutableStateOf(false) }
-    // They would stay behind the keyboard of the next field, and push that one under it.
+    // Open rollers would push the next field under the keyboard.
     val typing = WindowInsets.isImeVisible
     LaunchedEffect(typing) { if (typing) rolling = false }
     val now = remember { YearMonth.now() }
@@ -84,7 +78,7 @@ fun ExpiryField(
                 onClick = {
                     cursor.clearFocus()
                     rolling = !rolling
-                    // What the rollers stand at is the date, also for whoever has nothing to turn.
+                    // What the rollers stand at is the date, even if neither is turned.
                     if (rolling) onChange(printed(month) + printed(year))
                 },
                 size = Metrics.Size.GLYPH_INLINE,
@@ -96,7 +90,6 @@ fun ExpiryField(
     }
 }
 
-/** The field follows each turn of them. */
 @Composable
 private fun MonthAndYear(month: Int, year: Int, onChange: (String) -> Unit) {
     Column(Modifier.padding(horizontal = Metrics.Space.M.dp)) {
@@ -119,7 +112,7 @@ private fun MonthAndYear(month: Int, year: Int, onChange: (String) -> Unit) {
     }
 }
 
-/** Written over the roller, because the platform's has no name of its own for a screen reader. */
+/** Written by us: the platform's roller has no name of its own for a screen reader. */
 @Composable
 private fun RowScope.RollerName(name: String) {
     Text(
@@ -141,9 +134,8 @@ private fun RowScope.Roller(values: IntRange, value: Int, onTurn: (Int) -> Unit)
                 minValue = values.first
                 maxValue = values.last
                 displayedValues = values.map(::printed).toTypedArray()
-                // Turned, not typed into: the field above is where a date is typed.
+                // Not typed into: the field above is for that.
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                // The band behind both rollers marks the chosen row instead.
                 selectionDividerHeight = 0
             }
         },
@@ -157,7 +149,6 @@ private fun RowScope.Roller(values: IntRange, value: Int, onTurn: (Int) -> Unit)
     )
 }
 
-/** As a card prints a month, and the last two digits of a year. */
 private fun printed(value: Int) = value.toString().padStart(2, '0')
 
 private val Months = 1..12

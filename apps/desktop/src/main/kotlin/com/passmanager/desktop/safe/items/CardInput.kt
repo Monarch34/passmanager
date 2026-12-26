@@ -12,15 +12,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.passmanager.desktop.ui.components.PanelField
 import com.passmanager.domain.item.CardNumber
 
-/** A card number, drawn in the groups it is printed in. */
 internal val CardGroups: VisualTransformation = Grouped(CardNumber::spaced)
 
 private val ExpirySlash = Grouped { if (it.length <= 2) it else it.take(2) + "/" + it.drop(2) }
 
-/**
- * Digits drawn with what is printed between them, which is never part of the value. A value that
- * is not all digits, as an entry from before this may hold, is drawn as it is.
- */
+/** The separators are drawn, never part of the value. A value that is not all digits is drawn as it is. */
 private class Grouped(private val draw: (String) -> String) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         if (!text.all(Char::isDigit)) return TransformedText(text, OffsetMapping.Identity)
@@ -36,12 +32,12 @@ private class Grouped(private val draw: (String) -> String) : VisualTransformati
     }
 }
 
-/** A card's expiry: typed or pasted the way it is written, held as four digits, drawn as MM/YY. */
+/** Held as four digits, drawn as MM/YY. */
 @Composable
 internal fun ExpiryField(
     value: String,
     onValueChange: (String) -> Unit,
-    /** Whether a save was refused for it. Until then an unfinished date is only being typed. */
+    /** Whether a save was refused for it; until then an unfinished date is no mistake. */
     refused: Boolean,
     focusRequester: FocusRequester,
     onSubmit: () -> Unit,
@@ -73,16 +69,12 @@ internal fun ExpiryField(
     )
 }
 
-/** A card may have no expiry; one that has it has all of it. */
 internal fun isExpiryOrNone(value: String): Boolean = value.isEmpty() || CardNumber.isExpiry(value)
 
-/**
- * The digits the field holds after [typed] took the place of [before]: the month's two, then the
- * year's. A month of one digit gets its zero, and a year of four loses its century once it is whole.
- */
+/** Month, then year. A one-digit month gets its zero, and a four-digit year loses its century once whole. */
 private fun expiryTyped(typed: String, before: String): String {
     val digits = typed.filter(Char::isDigit)
-    // Taking a digit away leaves what is left alone, or the zero would come back as it is deleted.
+    // A deletion is left alone, or the zero would come back as it is deleted.
     if (typed.length < before.length && typed == digits) return digits
     val shortMonth = digits.firstOrNull() in '2'..'9' || typed.getOrNull(1)?.isDigit() == false
     val all = if (shortMonth) "0$digits" else digits

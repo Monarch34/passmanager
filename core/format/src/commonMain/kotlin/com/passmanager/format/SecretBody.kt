@@ -13,28 +13,23 @@ import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The vault body read and written without making a `String` of any secret (ADR-0013 §1).
+ * Reads and writes the vault body without making a `String` of any secret (ADR-0013 §1).
  *
- * kotlinx-serialization reads and writes text, and text cannot be erased. So the secrets never
- * reach it. Reading, a scanner walks the decrypted bytes and lifts each secret field's value
- * straight into a [Secret], leaving a random token in its place; kotlinx parses the rest, which
- * holds no secret; each token is then swapped back for its secret, field by field. Writing is
- * the same in reverse: tokens go through kotlinx, and the secrets' escaped bytes are spliced
- * into an output buffer sized exactly once. The bytes are the ones kotlinx would have written,
- * so the format does not change.
+ * kotlinx-serialization works on text, which cannot be erased. So on reading, a scanner lifts each
+ * secret's bytes into a [Secret] and leaves a random token for kotlinx to parse; the tokens are
+ * then swapped back. Writing does the same in reverse, into a buffer sized once. The bytes are the
+ * ones kotlinx would write.
  *
- * Which fields are secret is not listed here: it is read from the item model's descriptors
- * ([secretKeys]), and a test fails if a field that is not secret shares a name with one that is.
+ * Which fields are secret comes from the item model ([secretKeys]). A test fails if a secret and a
+ * plain field share a name.
  */
 internal object SecretBody {
 
-    /** The serial name [SecretText]'s serializer declares. */
     private const val SecretTextName = "com.passmanager.domain.item.SecretText"
 
-    /** Names of every item member whose value is a [SecretText] or a list of them. */
     val secretKeys: Set<String> by lazy { itemMemberNames().first }
 
-    /** Names of every item member that is not secret, for the test that no name is both. */
+    /** For the test that no name is in both. */
     val plainKeys: Set<String> by lazy { itemMemberNames().second }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -57,12 +52,9 @@ internal object SecretBody {
         return secret to plain
     }
 
-    // ── Reading ─────────────────────────────────────────────────────────────
-
     /**
-     * The body in [plain] from [from] to [to]. Throws [IllegalArgumentException] (or a
-     * serialization exception) for a body that is not one; every secret lifted before then is
-     * destroyed.
+     * Throws [IllegalArgumentException] or a serialization exception for a body that is not one; the
+     * secrets already lifted are then destroyed.
      */
     fun decode(plain: ByteArray, from: Int, to: Int): VaultBodyCodec.Decoded {
         val secrets = HashMap<String, Secret>()
@@ -74,12 +66,12 @@ internal object SecretBody {
             }
             return VaultBodyCodec.Decoded(decoded.body.copy(items = items), decoded.preserved)
         } finally {
-            // A secret under a member the item model does not read is let go of here.
+            // Only secrets under a member the item model does not read are left here.
             for (left in secrets.values) left.destroy()
         }
     }
 
-    /** [field] holds a token: the secret it stands for. A default (no token) stays as it is. */
+    /** A field without a token is a default and stays as it is. */
     private fun restore(field: SecretText, secrets: HashMap<String, Secret>): SecretText {
         if (field.isEmpty) return field
         val secret = secrets.remove(field.revealed()) ?: return field
@@ -136,7 +128,7 @@ internal object SecretBody {
             return out.decodeToString(0, size)
         }
 
-        /** The string starting at [start] (its opening quote); returns the index after it. */
+        /** [start] is the opening quote; returns the index after the closing one. */
         private fun string(start: Int): Int {
             var k = start + 1
             while (k < to && input[k] != Quote) k += if (input[k] == Backslash) 2 else 1
@@ -175,10 +167,7 @@ internal object SecretBody {
         }
     }
 
-    /**
-     * The JSON string content between [from] and [to] (no quotes), unescaped to UTF-8, in an
-     * array of exactly its length. The working array is wiped.
-     */
+    /** Unescapes to UTF-8 in an array of exactly its length, and wipes the working array. */
     private fun unescape(input: ByteArray, from: Int, to: Int): ByteArray {
         val work = ByteArray(to - from)
         var n = 0
@@ -211,7 +200,7 @@ internal object SecretBody {
                                 i += 6
                             }
                         }
-                        // A lone surrogate is not a character; it reads as the replacement one.
+                        // A lone surrogate reads as the replacement character.
                         if (code in 0xd800..0xdfff) code = 0xfffd
                         n = putUtf8(work, n, code)
                         continue
@@ -264,23 +253,18 @@ internal object SecretBody {
         return n
     }
 
-    // ── Writing ─────────────────────────────────────────────────────────────
-
     /**
-     * [body] and [preserved] as the plaintext the body record seals: `u32 length || UTF-8
-     * JSON || zeros`, the JSON byte for byte what kotlinx would write, in one array the caller
-     * owns as a [Secret].
+     * `u32 length || UTF-8 JSON || zeros`, in one array the returned [Secret] owns.
      *
-     * The zeros fill it to a whole number of [Step]s. The size of the sealed file is readable
-     * without a key; this way it tells how many steps the vault takes and nothing finer, so most
-     * edits leave it as it was (R-VAULT-18).
+     * The zeros fill it to a whole number of [Step]s: anyone can read the sealed file's size, and this
+     * way most edits leave it unchanged (R-VAULT-18).
      */
     fun encode(body: VaultBody, preserved: JsonObject): Secret {
         val secrets = HashMap<String, SecretText>()
         val items = body.items.map { item ->
             item.copy(
                 payload = item.payload.mapSecretFields { field ->
-                    // An empty field is its default, which kotlinx leaves out: no token for it.
+                    // kotlinx leaves out an empty field, so it gets no token.
                     if (field.isEmpty) return@mapSecretFields field
                     val token = newToken()
                     secrets[token] = field
@@ -291,7 +275,6 @@ internal object SecretBody {
         // Tokens only: this text holds no secret.
         val text = VaultBodyCodec.encode(body.copy(items = items), preserved).encodeToByteArray()
 
-        // Where each token's string stands, in order.
         val at = ArrayList<Int>()
         val fields = ArrayList<SecretText>()
         var i = 0
@@ -328,7 +311,7 @@ internal object SecretBody {
         return Secret.adopt(out)
     }
 
-    /** The token that is the whole string opening at [at], if the string is one. */
+    /** Null when the string opening at [at] is not a token. */
     private fun tokenAt(text: ByteArray, at: Int): String? {
         val close = at + 1 + TokenLength
         if (close >= text.size || text[close] != Quote) return null
@@ -358,7 +341,7 @@ internal object SecretBody {
         }
     }
 
-    /** How kotlinx-serialization escapes [b] inside a string, or null when it writes it as it is. */
+    /** kotlinx-serialization's escape for [b], or null when it writes the byte as it is. */
     private fun escaped(b: Byte): String? {
         val c = b.toInt() and 0xff
         return when {
@@ -379,13 +362,12 @@ internal object SecretBody {
         "${HexDigits[v shr 4]}${HexDigits[v and 0xf]}"
     }
 
-    /** As [VaultBodyCodec]'s limit: deeper than any body this module writes by a wide margin. */
+    /** The same as [VaultBodyCodec]'s. */
     private const val MaxDepth = 32
     private const val TokenLength = 32
     private const val HexDigits = "0123456789abcdef"
     private const val Quote: Byte = 0x22
     private const val Backslash: Byte = 0x5c
 
-    /** 64 KiB: a couple of hundred entries, and little for a phone to write. */
     private const val Step = 64 * 1024
 }

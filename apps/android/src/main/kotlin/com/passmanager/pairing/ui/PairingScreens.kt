@@ -50,14 +50,7 @@ import com.passmanager.ui.theme.CardShape
 import com.passmanager.ui.theme.CodeLargeStyle
 import com.passmanager.ui.theme.CodeStyle
 
-/**
- * The desktop link, from the scan to the end of the session.
- *
- * One screen per state of [PairingModel], and nothing here decides anything: each pane is
- * drawn from plain values — which is also what lets a test draw every one of them without a
- * session — and hands the owner's answer back to the model. [onClose] returns to the vault
- * — which does not end a live session; the session screen says how to do that.
- */
+/** One pane per state of [PairingModel]. [onClose] returns to the vault and does not end a live session. */
 @Composable
 fun PairingScreen(model: PairingModel, onClose: () -> Unit) {
     when (val screen = model.screen) {
@@ -103,19 +96,11 @@ fun PairingScreen(model: PairingModel, onClose: () -> Unit) {
     }
 }
 
-/** How a pane's heading is coloured: the state of the link, said before any word is read. */
 internal enum class Tone { Calm, Live, Warning, Ended }
 
 /**
- * The frame every pane shares: a bar with the way back, a heading with the state of the link,
- * and the rest, in a column no wider than a form.
- *
- * The system's Back does what the bar's button does. Without that it would close the
- * activity, which locks the vault and ends the session — a heavy answer to "go back".
- *
- * [back] is the button's name, and it is not the same word on every pane — leaving the
- * connecting pane cancels a connection, leaving the scan pane does not. Where it cancels, the
- * button is a cross rather than an arrow.
+ * The frame every pane shares. The system's Back does what the bar's button does: left to itself it would
+ * close the activity, which locks the vault. [back] is the button's name; "Cancel" makes it a cross.
  */
 @Composable
 internal fun PairingFrame(
@@ -194,13 +179,7 @@ internal fun ConnectingPane(desktop: String, onCancel: () -> Unit) {
     }
 }
 
-/**
- * The code, large enough to read from where the keyboard is.
- *
- * It is the phone that draws the code and the desktop that has to be told it, and that
- * direction is the point: typing it proves that whoever is at the desktop can see this
- * screen. A code shown on the desktop would prove nothing about who is holding the phone.
- */
+/** Typed on the desktop, the code proves that whoever is there can see this phone. */
 @Composable
 internal fun CodePane(code: String, desktop: String, onCancel: () -> Unit) {
     PairingFrame(
@@ -213,10 +192,7 @@ internal fun CodePane(code: String, desktop: String, onCancel: () -> Unit) {
     }
 }
 
-/**
- * The check numbers. The desktop decides when they come up, by when the code is typed there, so
- * "They match" is dead until [armed]; the two ways of not agreeing work at once.
- */
+/** The desktop decides when the numbers come up, so "They match" is dead until [armed]. */
 @Composable
 internal fun ConfirmSasPane(
     sas: String,
@@ -254,9 +230,7 @@ internal fun ActivePane(
     onBack: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    // Turning it ON is the one tap on this screen that makes the phone less careful, so it is
-    // the one tap that is asked about. Turning it off is immediate: nobody should have to
-    // confirm becoming more careful.
+    // Only turning it on is asked about.
     var confirming by remember { mutableStateOf(false) }
 
     PairingFrame(
@@ -292,9 +266,6 @@ internal fun ActivePane(
             }
         }
 
-        // Off for every new session and gone with it. The words say what is being given up,
-        // because the switch is the one place on this screen where a tap makes the phone
-        // less careful rather than more.
         PanelCard {
             PanelRow(
                 modifier = Modifier.toggleable(
@@ -355,7 +326,7 @@ internal fun EndedPane(message: String, onScanAgain: () -> Unit, onDone: () -> U
 @Composable
 private fun Fact(label: String, value: String, code: Boolean = false) {
     PanelRow {
-        // A number to compare is never cut: at a large text size its name takes the second line.
+        // A number to compare is never cut: with large text its name takes the second line.
         val rest = Modifier.weight(1f)
         Text(label, if (code) rest else Modifier, style = MaterialTheme.typography.bodyLarge)
         Text(
@@ -370,7 +341,6 @@ private fun Fact(label: String, value: String, code: Boolean = false) {
     }
 }
 
-/** Six digits, grouped, in the one size on these screens that is meant to be read from a distance. */
 @Composable
 internal fun BigDigits(text: String) {
     Box(
@@ -380,8 +350,6 @@ internal fun BigDigits(text: String) {
             .padding(vertical = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // The shared Code style, which is monospace and left-to-right whatever the phone's
-        // language is: this number is read out loud against another screen, digit by digit.
         Text(
             text,
             style = CodeLargeStyle,

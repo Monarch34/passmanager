@@ -5,10 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * R-VAULT-13 on the desktop. The create and change prompts read the core's rule; a passphrase
- * that gets past a prompt anyway is refused by the core, and the vault stays as it was.
- */
+/** What happens to a passphrase that gets past a prompt: the core refuses it. */
 class PassphraseFloorTest {
 
     private val fourteen = "fourteen chars"

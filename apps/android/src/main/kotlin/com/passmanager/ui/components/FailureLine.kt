@@ -20,12 +20,7 @@ import com.passmanager.design.Glyphs
 import com.passmanager.design.Metrics
 import com.passmanager.ui.theme.ButtonShape
 
-/**
- * What just failed, said where the owner is looking (R-FLOW-07). It stays until it is closed
- * or the next attempt clears it: a message that faded on a timer could be gone before anyone
- * read it. Drawn as a tinted block with its own close button, so it reads as a notice about
- * the screen rather than as one more line of the form.
- */
+/** Stays until it is closed or the next attempt clears it, so it cannot fade before it is read (R-FLOW-07). */
 @Composable
 fun FailureLine(message: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     message ?: return

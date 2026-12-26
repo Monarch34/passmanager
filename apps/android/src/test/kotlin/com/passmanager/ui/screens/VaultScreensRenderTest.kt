@@ -46,25 +46,18 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * The vault's own screens that the desktop link touched: the list, which gained the way in;
- * an entry, whose Copy now goes through the clipboard that takes secrets back; and the lock
- * screen. Drawn with a real view model over a real vault in the simulated phone's storage,
- * so what is on the picture went through create, save and search like anything else.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class VaultScreensRenderTest {
 
-    /** The header, the search pill and the chip row each occupy one item of the lazy list. */
+    /** The header, the search pill and the chip row, each an item of the lazy list. */
     private val HeaderItems = 3
 
     private fun item(payload: ItemPayload) = VaultItem(ItemId.random(), createdAt = 1, updatedAt = 1, payload = payload)
 
     private fun openVault(): AppModel {
-        // An immediate dispatcher, so the key derivation the vault needs finishes before the
-        // next line rather than on a thread this test would have to wait for.
+        // With an immediate dispatcher, so the key is derived before the next line.
         val model = AppModel(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined)
         model.create("correct horse battery staple")
         assertEquals(AppModel.Phase.Unlocked, model.phase, model.failure)
@@ -114,11 +107,7 @@ class VaultScreensRenderTest {
         ScreenRenderer.drawEverywhere("vault-nomatch") { VaultShell(model.itemsModel) }
     }
 
-    /**
-     * Thirty entries, scrolled to the bottom: the one arrangement where the floating cluster
-     * and the last row can collide. What is being checked is that the list's own bottom padding
-     * clears the three circles and the band behind them.
-     */
+    /** Only here can the last row collide with the floating buttons. */
     @Test
     fun `a list long enough to scroll under the buttons`() {
         val model = openVault()
@@ -126,22 +115,12 @@ class VaultScreensRenderTest {
             model.save(item(ItemPayload.Login("Account $n", username = "ayse", password = SecretText.of("hunter2"))))
         }
         ScreenRenderer.drawEverywhere("vault-scrolled-end") {
-            // Positioned before the first measure rather than scrolled after it: a scroll
-            // started from an effect has to win a race with the list's first layout, and the
-            // one it lost here left a picture of the top of the list called "scrolled-end".
+            // Not scrolled by an effect, which would race the list's first layout.
             val list = remember { LazyListState(firstVisibleItemIndex = model.items.size) }
             VaultShell(model.itemsModel, list)
         }
     }
 
-    /**
-     * The editor, and the two questions it can ask. Both are drawn here over the screen that
-     * raises them, because that is where they are drawn in the application: inside this
-     * activity's window, where FLAG_SECURE and the overlay defences apply. A dialog would look
-     * the same in a picture and would not be the same thing, which is exactly why there is a
-     * script in CI as well as a picture here.
-     */
-    /** The two kinds that carry a shape of their own: a card, and the bank that issued it. */
     @Test
     fun `a card, and a bank with cards on it`() {
         val model = openVault()
@@ -150,8 +129,7 @@ class VaultScreensRenderTest {
         ScreenRenderer.drawEverywhere("vault-detail-card") {
             ItemDetailScreen(model.itemsModel, card, onEdit = {}, onOpen = {}, onBack = {})
         }
-        // A face narrower than the column, at the largest system text: the number has to wrap
-        // between groups and the face grow to hold it, not clip it.
+        // The number has to wrap between groups, and the face to grow with it.
         ScreenRenderer.drawEverywhere("vault-detail-card-huge", fontScale = 2f) {
             ItemDetailScreen(model.itemsModel, card, onEdit = {}, onOpen = {}, onBack = {})
         }
@@ -169,8 +147,7 @@ class VaultScreensRenderTest {
         ScreenRenderer.drawEverywhere("vault-editor") {
             AddEditItemScreen(model.itemsModel, existing = null, onDone = {})
         }
-        // The same screen with something in it: a field's label is a placeholder while it is
-        // empty and the field's name once it is not, and both states have to be looked at.
+        // A field's label is a placeholder while it is empty, and its name once it is not.
         ScreenRenderer.drawEverywhere("vault-editor-filled") {
             AddEditItemScreen(
                 model.itemsModel,
@@ -200,12 +177,6 @@ class VaultScreensRenderTest {
         }
     }
 
-    /**
-     * The banner that says a computer is attached, in each of the three states it has.
-     *
-     * Drawn from plain values rather than from a live session: a socket cannot be stood up on
-     * this machine, and these three colours are exactly the thing that has to be looked at.
-     */
     @Test
     fun `the desktop banner in every state it has`() {
         val model = openVault()
@@ -226,7 +197,6 @@ class VaultScreensRenderTest {
         }
     }
 
-    /** The three screens that had no picture at all until now. */
     @Test
     @Config(shadows = [AutofillChoice::class, SignedPackages::class])
     fun `settings, an identity and a note`() {
@@ -289,9 +259,6 @@ class VaultScreensRenderTest {
         }
         model.lock()
         ScreenRenderer.drawEverywhere("vault-locked") { LockScreen(model.unlockModel) }
-        // The screen opened most often, at the font size a good third of people actually use.
-        // It is the one that has to survive it: a mark, a title, a field and a button, with no
-        // room to hide an overflow.
         ScreenRenderer.drawEverywhere("vault-locked-huge", fontScale = 2f) { LockScreen(model.unlockModel) }
         ScreenRenderer.drawEverywhere("fill-locked") { LockScreen(model.unlockModel, onClose = {}) }
         ScreenRenderer.drawEverywhere("fill-locked-huge", fontScale = 2f) { LockScreen(model.unlockModel, onClose = {}) }
@@ -310,7 +277,7 @@ class VaultScreensRenderTest {
 
     @Test
     fun `the question an older copy of the vault asks`() {
-        // ADR-0014: the file put back to the copy from before the last save.
+        // The file as it was before the last save (ADR-0014).
         val vaultFile = java.io.File(RuntimeEnvironment.getApplication().filesDir, "vault.pmvault")
         val model = AppModel(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined)
         model.create("correct horse battery staple")

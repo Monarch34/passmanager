@@ -18,7 +18,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A card typed into the local safe's editor the way people write one. */
 class CardFieldsTest {
 
     private var saved: VaultItem? = null
@@ -156,7 +155,7 @@ class CardFieldsTest {
         }
     }
 
-    /** What [card] holds after its title was changed in the editor and nothing else. */
+    /** What [card] holds after only its title was changed in the editor. */
     private fun savedAgain(card: ItemPayload.Card): ItemPayload.Card {
         val old = VaultItem(ItemId.random(), createdAt = 0, updatedAt = 0, card)
         val fields = EditableFields(old)
@@ -169,7 +168,7 @@ class CardFieldsTest {
         return checkNotNull(again) { "it was not saved" }.payload as ItemPayload.Card
     }
 
-    /** [typed] a key at a time, what the field then [shows], and what the entry [stores]. */
+    /** Types [typed] a key at a time; the field must then show [shows] and the entry store [stores]. */
     private fun expiry(typed: String, shows: String, stores: String) {
         screen.focus("Expiry")
         screen.type(typed)

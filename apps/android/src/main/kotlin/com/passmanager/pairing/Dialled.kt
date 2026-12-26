@@ -2,13 +2,11 @@ package com.passmanager.pairing
 
 import java.net.Socket
 
-/** How one attempt to reach the desktop turned out. */
 internal sealed interface Dialled {
 
     /** [socket] is connected and belongs to whoever receives this. */
     class Connected(val socket: Socket) : Dialled
 
-    /** There is no socket, and what is known about why. */
     enum class Failed : Dialled {
         /** No network the desktop is on, or nothing there that answered. */
         NoAnswer,

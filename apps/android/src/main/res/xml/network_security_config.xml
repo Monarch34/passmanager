@@ -1,17 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Cleartext is forbidden everywhere, with no exception and no domain list: this application
-  speaks HTTP to nobody, and if a library ever tried to, this is what would refuse it.
-
-  The desktop link is not an exception to this and needs none. It is a raw TCP socket carrying
-  Noise frames (ADR-0001, 4.3) - encrypted and authenticated end to end by the application
-  itself - which is below the layer this file governs: the platform applies it to its HTTP and
-  TLS stacks, not to sockets. It is stated here so that nobody reads "cleartext forbidden" and
-  concludes the link must be TLS, or reads the link's code and concludes this file is wrong.
-
-  No user-added certificate authority is trusted either. Nothing here uses TLS today; if that
-  changes, a CA someone was talked into installing should not get a say.
--->
+<!-- For HTTP and TLS only. The desktop link is a raw socket carrying Noise frames (ADR-0001), which this
+     file does not govern. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>

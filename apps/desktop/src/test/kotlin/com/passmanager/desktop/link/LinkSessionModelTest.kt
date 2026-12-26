@@ -30,12 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
-/**
- * The window's side of a link session, over a real socket on loopback (ADR-0010 §1).
- *
- * Outputs are applied on an immediate dispatcher here rather than the AWT thread, so the
- * model's screen changes on the link thread and the test polls for it.
- */
+/** Over a real socket on loopback. Outputs are applied on the link thread here, not the AWT thread, so the tests poll. */
 class LinkSessionModelTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -43,7 +38,7 @@ class LinkSessionModelTest {
     /** Every server the model opened, oldest first. */
     private val servers = CopyOnWriteArrayList<LinkServer>()
 
-    /** Everything the servers said, each output added once the model has seen it. */
+    /** Everything the servers said, added once the model has seen it. */
     private val applied = CopyOnWriteArrayList<DesktopLink.Output>()
     private val model = LinkSessionModel(
         clipboard = SecureClipboard(scope) { 30 },
@@ -94,7 +89,6 @@ class LinkSessionModelTest {
         awaitScreen("a new QR") { it is LinkSessionModel.Screen.Pair && it.qrText.isNotEmpty() && it.qrText != old.qrText }
             as LinkSessionModel.Screen.Pair
 
-    /** A phone that has scanned [pair] and reached the code prompt on both sides. */
     private fun phoneAtCode(pair: LinkSessionModel.Screen.Pair, settings: LinkSettings = LinkSettings()): Pair<SocketPhone, String> {
         val phone = SocketPhone(pair.qrText, settings)
         phone.connect(loopback, pair.port)
@@ -137,7 +131,7 @@ class LinkSessionModelTest {
         if (accepts(pair.port)) fail("port ${pair.port} still accepts connections after Lock")
     }
 
-    /** What the phone hears once the owner has pressed [button] here, with nothing left listening on [pair]'s port. */
+    /** Presses [button] here; returns what the phone then hears. Fails if [pair]'s port still listens. */
     private fun pressed(button: String, pair: LinkSessionModel.Screen.Pair, phone: SocketPhone): PhoneLink.EndReason {
         PressedScreen(720, 640) { LinkShell(model) }.use { it.click(button) }
         awaitScreen("ended") { it is LinkSessionModel.Screen.Ended }
@@ -163,7 +157,6 @@ class LinkSessionModelTest {
         assertEquals(PhoneLink.EndReason.DesktopEnded, pressed("Cancel", pair, phone))
     }
 
-    /** A paired session with the list on show, and the phone it is paired with. */
     private fun browsing(settings: LinkSettings = LinkSettings()): Pair<LinkSessionModel.Screen.Pair, SocketPhone> {
         model.start()
         val pair = qr()
@@ -176,9 +169,8 @@ class LinkSessionModelTest {
     }
 
     /**
-     * What the window showed right after [late] came out of a frame that was already queued on
-     * the link thread when [leave] ran. The server finishes its queue before it ends the
-     * session, so [late] always comes before `Ended`.
+     * What the window shows right after [late] arrives from a frame that was already queued when [leave] ran. The server
+     * finishes its queue before it ends the session, so [late] always comes before `Ended`.
      */
     private fun shownAfter(late: DesktopLink.Output, leave: () -> Unit): Pair<String?, List<Item>> {
         val gate = CountDownLatch(1)
@@ -264,7 +256,6 @@ class LinkSessionModelTest {
         awaitTrue("the list") { model.listed }
     }
 
-    /** What the window says once the phone has sent the password of an entry called [title]. */
     private fun saidAfterCopying(title: String, phone: SocketPhone): String? {
         phone.await<PhoneLink.Output.ListRequested>()
         phone.act { link, now -> link.provideItems(listOf(Item("id-1", title, "", "", "login")), now) }
@@ -291,12 +282,10 @@ class LinkSessionModelTest {
         assertEquals("Too many requests. The phone takes one every 10 seconds, 20 in a session.", model.status)
     }
 
-    // ── An entry's page ──
-
     private val github = Item("id-1", "GitHub", "ayse", "https://github.com", "login")
     private val visa = Item("id-2", "Personal Visa", "", "", "card", hasPassword = false)
 
-    /** A session whose list is [github] and [visa], with a phone that may be asked for the list again at once. */
+    /** Without the list cooldown, so that the phone can be asked for the list again at once. */
     private fun listed(): SocketPhone {
         val (_, phone) = browsing(LinkSettings(listCooldownMs = 0))
         phone.await<PhoneLink.Output.ListRequested>()
@@ -314,7 +303,6 @@ class LinkSessionModelTest {
         attachments = 2,
     )
 
-    /** The page of [github], with every field on it. */
     private fun fetched(phone: SocketPhone): EntryFields {
         model.open("id-1")
         model.showAll("id-1")
@@ -329,7 +317,7 @@ class LinkSessionModelTest {
     fun `R-DESKTOP-34 the phone is asked nothing when an entry's page is opened`() {
         val phone = listed()
         model.open("id-1")
-        // The next thing the phone hears is what is asked after it.
+        // The next thing the phone hears is whatever was asked first.
         model.copyPassword("id-1")
         assertEquals(false, phone.await<PhoneLink.Output.ApprovalRequested>().whole)
         assertEquals(Asked("id-1", whole = false), model.awaiting)
@@ -425,7 +413,7 @@ class LinkSessionModelTest {
         model.start()
         val pair = qr()
         val (phone, _) = phoneAtCode(pair)
-        // The phone gives up at the code, as it does when its minute runs out.
+        // As it does when its minute at the code runs out.
         phone.act { link, now -> link.end(now) }
 
         val again = newQrAfter(pair)
@@ -442,7 +430,7 @@ class LinkSessionModelTest {
         model.enterCode(code)
         phone.await<PhoneLink.Output.ConfirmSas>()
         awaitScreen("the check numbers") { it is LinkSessionModel.Screen.ConfirmSas }
-        // "They don't match": someone may be in between, so the owner decides what comes next.
+        // Someone may be in between, so the owner decides what comes next.
         phone.act { link, now -> link.rejectSas(now) }
 
         awaitScreen("ended") { it is LinkSessionModel.Screen.Ended }

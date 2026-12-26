@@ -24,19 +24,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * What the vault does when it is asked to go somewhere, and what it does when it is locked
- * while somebody is somewhere.
- *
- * The rules being proven are the ones that would otherwise be discovered by an owner: Back
- * leaving the application instead of the entry, an entry still on screen after the vault
- * locked, and a derivation that finishes after a lock and quietly opens the vault again.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ScreenRenderer.RenderSdk])
 class AppModelTest {
 
-    /** An immediate dispatcher: the derivation is done before the next line of the test. */
+    /** With an immediate dispatcher: a derivation is done before the next line. */
     private fun model() = AppModel(RuntimeEnvironment.getApplication(), Dispatchers.Unconfined)
 
     private fun open(): AppModel {
@@ -224,16 +216,12 @@ class AppModelTest {
 
     @Test
     fun `a vault locked while it was being opened stays shut`() {
-        // The owner types the passphrase and immediately leaves the application, or taps Lock.
-        // Argon2id is seconds long, so the work is still running when that happens; what comes
-        // out of it must not become an open vault behind the lock screen.
         val model = model()
         model.create("correct horse battery staple")
         model.lock()
 
         val gate = CountDownLatch(1)
-        // A dispatcher that holds the work until the test says so, which is what a second of
-        // Argon2id looks like from here.
+        // Holds the work until the test says so.
         val held = object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) {
                 Thread {
@@ -247,7 +235,6 @@ class AppModelTest {
         slow.lock()
         gate.countDown()
 
-        // Let the derivation finish and its result be applied.
         val deadline = System.nanoTime() + 20_000_000_000L
         while (slow.busy && System.nanoTime() < deadline) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
@@ -262,8 +249,6 @@ class AppModelTest {
     fun `one derivation at a time`() {
         val model = open()
         model.lock()
-        // The second call is what a second tap, or the fingerprint arriving a moment after the
-        // passphrase, would be. It must be ignored rather than start a second 64 MiB Argon2id.
         model.unlock("correct horse battery staple")
         assertEquals(AppModel.Phase.Unlocked, model.phase, model.failure)
         assertFalse(model.busy)

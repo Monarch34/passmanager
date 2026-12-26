@@ -63,7 +63,7 @@ fun EditItemPane(
 
     fun save() {
         titleAsked = true
-        // What an older entry holds is not a mistake made here, and must not stop its title being changed.
+        // What an older entry already held must not stop the rest from being changed.
         val before = (existing?.payload as? ItemPayload.Card)?.cardExpiry
         expiryRefused =
             fields.category == ItemCategory.CARD && !isExpiryOrNone(fields.cardExpiry) && fields.cardExpiry != before
@@ -85,13 +85,11 @@ fun EditItemPane(
         }
 
         Column(
-            // What is typed while the entry is on its way to disk would close with the editor.
+            // Anything typed during a save would be lost when the editor closes.
             Modifier.padding(top = Metrics.Space.XS.dp).stillWhile(model.isSaving(fields.id)),
             verticalArrangement = Arrangement.spacedBy(Metrics.Space.M.dp),
         ) {
-            // The kind is fixed once an entry exists. Changing it would mean discarding the
-            // fields the old kind had and inventing the new one's, which is a delete and a
-            // create wearing one button.
+            // Fixed once the entry exists: another kind has other fields.
             if (existing == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(Metrics.Space.XS.dp)) {
                     FieldLabel("Kind")
@@ -127,7 +125,7 @@ fun EditItemPane(
                 ItemCategory.NOTE -> Unit
             }
 
-            PanelField("Notes", fields.notes, { fields.notes = it }, singleLine = false)
+            PanelField("Notes", fields.notes, { fields.notes = it }, copiedAsSecret = true, singleLine = false)
         }
     }
 }
@@ -139,7 +137,6 @@ private fun LoginFields(fields: EditableFields, save: () -> Unit) {
     PanelField("Address", fields.address, { fields.address = it }, onSubmit = save)
 }
 
-/** In the order they are read off the card. */
 @Composable
 private fun CardFields(fields: EditableFields, save: () -> Unit, expiry: @Composable (Modifier) -> Unit) {
     SecretField("Number", fields.cardNumber, { fields.cardNumber = CardNumber.withoutSeparators(it) }, "card number", drawnAs = CardGroups)
@@ -150,7 +147,6 @@ private fun CardFields(fields: EditableFields, save: () -> Unit, expiry: @Compos
     PanelField("Cardholder", fields.cardholderName, { fields.cardholderName = it }, onSubmit = save)
 }
 
-/** A bank's own fields; [links] is where its cards are tied to it. */
 @Composable
 private fun BankFields(fields: EditableFields, save: () -> Unit, links: @Composable () -> Unit) {
     PanelField("Bank", fields.bankName, { fields.bankName = it }, onSubmit = save)
@@ -173,10 +169,6 @@ private fun IdentityFields(fields: EditableFields, save: () -> Unit) {
     PanelField("Company", fields.company, { fields.company = it }, onSubmit = save)
 }
 
-/**
- * Two short fields that belong together on one line — first and last name, expiry and code —
- * the way a paper form sets them. Below a form's reading width they stack again.
- */
 @Composable
 private fun SideBySide(start: @Composable (Modifier) -> Unit, end: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -196,7 +188,6 @@ private fun SideBySide(start: @Composable (Modifier) -> Unit, end: @Composable (
 
 private val PairMinWidth = Metrics.Layout.FORM.dp
 
-/** A secret that is not a password: masked, with its own eye, and no meter or generator. */
 @Composable
 private fun SecretField(
     label: String,
@@ -219,11 +210,7 @@ private fun SecretField(
     )
 }
 
-/**
- * The cards an account issues, chosen from the cards this vault already holds. There is no
- * free-text field here and there cannot be: a link is an identifier, and one typed by hand
- * would name nothing.
- */
+/** No free text: a link is an identifier. */
 @Composable
 private fun CardLinks(entries: List<VaultItem>, fields: EditableFields) {
     val cards = entries.filter { it.category == ItemCategory.CARD }
@@ -267,12 +254,9 @@ private fun CardLinks(entries: List<VaultItem>, fields: EditableFields) {
     }
 }
 
-/**
- * What is typed into the editor, for [existing] or for a new entry. One holder for every field any
- * kind might use, so switching kind keeps what was typed.
- */
+/** One holder for the fields of every kind, so that switching kind keeps what was typed. */
 class EditableFields(val existing: VaultItem?) {
-    /** The entry's from the start, so that a save under way is known to be this editor's. */
+    /** Set from the start, so that a save under way is known to be this editor's. */
     val id: ItemId = existing?.id ?: ItemId.random()
 
     var category by mutableStateOf(existing?.category ?: ItemCategory.LOGIN)
@@ -294,11 +278,7 @@ class EditableFields(val existing: VaultItem?) {
     var phone by mutableStateOf("")
     var company by mutableStateOf("")
 
-    /**
-     * Held whole, including identifiers that name nothing in this vault. Those are never
-     * rendered and [link] and [unlink] cannot reach them: an editor that saved only what it
-     * could resolve would delete a card deleted elsewhere from every bank that names it.
-     */
+    /** Keeps identifiers that name nothing in this vault: dropping them would cut links to cards deleted elsewhere. */
     var cardIds by mutableStateOf((existing?.payload as? ItemPayload.Bank)?.cardIds.orEmpty())
         private set
 
@@ -349,7 +329,6 @@ class EditableFields(val existing: VaultItem?) {
 
     private val opened = held()
 
-    /** Whether there is something here that is not in the safe. */
     val changed: Boolean get() = held() != opened
 
     fun toItem(now: Long): VaultItem {
@@ -367,9 +346,7 @@ class EditableFields(val existing: VaultItem?) {
                 cardCvc = SecretText.of(cardCvc),
                 cardExpiry = cardExpiry,
             ).withColourAndAppsFrom(existing?.payload as? ItemPayload.Card)
-            // The history is not a field this screen renders, so it is not one this screen
-            // decides. withHistoryFrom carries the old list forward, in the model, where both
-            // applications reach the same answer.
+            // This screen does not show the history, so it carries the old one over.
             ItemCategory.BANK -> ItemPayload.Bank(
                 title = title, notes = secretNotes,
                 bankName = bankName,
@@ -384,8 +361,6 @@ class EditableFields(val existing: VaultItem?) {
             )
             ItemCategory.NOTE -> ItemPayload.Note(title = title, notes = secretNotes)
         }
-        // An edit keeps the identity, the creation time, and the modification time of an
-        // entry nothing was actually typed into. All three rules live on the item.
         return existing?.edited(payload, now)
             ?: VaultItem(id = id, createdAt = now, updatedAt = now, payload = payload)
     }

@@ -15,19 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.fail
 
 /**
- * A desktop made of the real `DesktopLink` and a real listening socket on loopback, for
- * driving the phone's [LinkClient] the way a computer on the Wi-Fi would.
- *
- * The mirror image of the desktop application's own `SocketPhone`: that one proves the
- * desktop's sockets against the phone's machine, this one proves the phone's sockets against
- * the desktop's. Everything the machine says is queued, and a test waits for the output it
- * expects with a timeout, so a stalled protocol fails in seconds instead of hanging the build.
- *
- * Loopback is not a private address and the QR parser refuses it — rightly. So the QR this
- * desktop draws names a private address it is not actually at, which the real parser accepts,
- * and the client is handed a dialler that goes to [port] on loopback instead: exactly the seam
- * the application fills with a Wi-Fi-bound socket. The QR's text is the handshake prologue on
- * both ends either way, so nothing about the cryptography is faked.
+ * The real `DesktopLink` behind a real socket on loopback. The QR parser refuses loopback, so the code names a
+ * private address this is not at, and [dialler] goes to [port] on loopback instead.
  */
 internal class SocketDesktop(settings: LinkSettings = LinkSettings()) {
 
@@ -55,7 +44,7 @@ internal class SocketDesktop(settings: LinkSettings = LinkSettings()) {
         }, "socket-desktop-tick").apply { isDaemon = true }.start()
     }
 
-    /** A dialler for [LinkClient]: a plain socket to this desktop, or no answer while [refusing]. */
+    /** For [LinkClient]: a plain socket to this desktop, or no answer while [refusing]. */
     fun dialler(): () -> Dialled = {
         if (refusing) Dialled.Failed.NoAnswer
         else try {
@@ -65,12 +54,12 @@ internal class SocketDesktop(settings: LinkSettings = LinkSettings()) {
         }
     }
 
-    /** Runs [action] against the machine. One caller at a time: the machine is single-owner. */
+    /** One caller at a time: the machine is single-owner. */
     fun act(action: (DesktopLink, Long) -> List<DesktopLink.Output>): Unit = synchronized(lock) {
         apply(action(link, System.currentTimeMillis()))
     }
 
-    /** Drops every connection without a goodbye, as a Wi-Fi hiccup would. */
+    /** Without a goodbye, as a Wi-Fi hiccup would. */
     fun cut() {
         for ((id, socket) in sockets) {
             sockets.remove(id)
@@ -86,7 +75,7 @@ internal class SocketDesktop(settings: LinkSettings = LinkSettings()) {
         for (socket in sockets.values) runCatching { socket.close() }
     }
 
-    /** The next output of type [T], or a failure after [seconds]. Outputs of other types are consumed. */
+    /** Outputs of other types are consumed. */
     inline fun <reified T : DesktopLink.Output> await(seconds: Long = 10): T {
         val deadline = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() < deadline) {
@@ -144,3 +133,6 @@ internal class SocketDesktop(settings: LinkSettings = LinkSettings()) {
         }
     }
 }
+
+/** For the phone's side in a test without Android's `SystemClock`. */
+internal fun elapsedMillis(): Long = System.nanoTime() / 1_000_000

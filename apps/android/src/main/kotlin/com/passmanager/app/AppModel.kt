@@ -14,11 +14,13 @@ import com.passmanager.data.AndroidBlobFileStore
 import com.passmanager.data.AndroidFreshnessRecord
 import com.passmanager.data.AutofillSetting
 import com.passmanager.data.BiometricVaultKey
+import com.passmanager.data.LockSetting
 import com.passmanager.data.SecureClipboard
 import com.passmanager.data.vaultFiles
 import com.passmanager.items.EditorKey
 import com.passmanager.items.ItemsModel
 import com.passmanager.pairing.PairingModel
+import com.passmanager.session.IdleLock
 import com.passmanager.session.LastFailure
 import com.passmanager.session.VaultAccess
 import com.passmanager.settings.SettingsModel
@@ -30,32 +32,16 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
 /**
- * The application's wiring and where the owner is (ADR-0005): it builds the session holder and
- * each feature's state holder by plain constructor passing, and holds the phase and the route
- * stack. [Root] hands each screen its own feature's holder; no screen is given this.
- *
- * A `ViewModel` rather than something the `Application` holds, so all of it — the holder of
- * the open vault included — lasts as long as the activity's screen and no longer: it survives
- * a rotation, and it is gone once the activity is finished.
+ * Builds the session holder and each feature's state holder, and holds the phase and the route stack
+ * (ADR-0005). Only [Root] sees it.
  */
 class AppModel @JvmOverloads constructor(
     application: Application,
-    /**
-     * Where vault work runs; a test passes an immediate dispatcher. Not `Default`, which has a thread
-     * for each core: a file a cloud never sends keeps one, long after the owner gave it up.
-     */
+    /** Not `Default`, which has a thread per core: a file a cloud never sends keeps one. */
     worker: CoroutineDispatcher = Dispatchers.IO,
-    /**
-     * Key-derivation cost for creating a vault. Tests pass the format's floor so UI flows
-     * finish in milliseconds; the application never passes this parameter.
-     */
+    /** Tests pass the format's floor; the application never passes this. */
     createCost: Argon2Parameters = Argon2Parameters.Default,
-    /**
-     * How long a copied secret stays on the clipboard. Tests pass a short interval so device
-     * flows do not wait half a minute; production keeps [SecureClipboard.DefaultClearAfterMillis].
-     */
     clipboardClearAfterMillis: Long = SecureClipboard.DefaultClearAfterMillis,
-    /** The largest file an import reads. Tests pass a small one; the application never does. */
     maxImportBytes: Int = VaultSession.MaxImportBytes,
     clockMillis: () -> Long = SystemClock::elapsedRealtime,
 ) : AndroidViewModel(application) {
@@ -72,23 +58,31 @@ class AppModel @JvmOverloads constructor(
     private val access = VaultAccess(sessions, lastFailure, viewModelScope, worker, onReplaced = ::lock)
 
     /**
-     * Here rather than remembered by a screen, because the timer that takes a copied secret
-     * back has to outlive the screen that copied it: `viewModelScope` lasts until the
-     * activity is finished, where a composition's scope ends with the detail screen.
-     *
-     * [lock] deliberately does not touch it. Leaving the application locks the vault, and
-     * the usual reason for leaving straight after a copy is to paste.
+     * Here and not in a screen: the timer that takes a secret back outlives the screen that copied it.
+     * [lock] leaves it alone, because the owner usually leaves to paste.
      */
     val clipboard = SecureClipboard(application, viewModelScope, clipboardClearAfterMillis)
 
     var phase by mutableStateOf(if (sessions.vaultExists) Phase.Locked else Phase.Empty)
         private set
 
-    /**
-     * The one thing kept over a lock: the application was left from the settings for one of the two
-     * pages that turn autofill on, and the next unlock leads back there, where the other one waits.
-     */
+    /** Kept over a lock: the owner left from the settings to turn autofill on, so the next unlock leads back there. */
     private var backToSettings = false
+
+    private val lockSetting = LockSetting(application)
+
+    val idle: IdleLock = IdleLock(
+        lockSetting,
+        viewModelScope,
+        clockMillis,
+        keepsWaiting = access::keepsWaiting,
+        onIdle = {
+            // Behind the file picker nobody sees the lock screen before they come back.
+            val inFront = !awaitingPicker
+            lock()
+            if (inFront) unlockModel.waitForOwner()
+        },
+    )
 
     val itemsModel = ItemsModel(
         access,
@@ -103,6 +97,7 @@ class AppModel @JvmOverloads constructor(
         application.noBackupFilesDir,
         biometrics,
         AutofillSetting(application),
+        lockSetting,
         onImported = itemsModel::restored,
         onAutofillPage = { backToSettings = true },
         maxImportBytes = maxImportBytes,
@@ -116,49 +111,31 @@ class AppModel @JvmOverloads constructor(
             clockMillis = clockMillis,
             onOpened = ::onOpened,
             onClosed = ::closed,
-            onOlder = { backToSettings = false },
+            onOlder = {
+                backToSettings = false
+                idle.start()
+            },
+            onOlderGone = idle::stop,
         ),
     )
 
-    /**
-     * The desktop link. It reads the unlocked vault through the entries, which are empty
-     * whenever the vault is locked, and it is told about every lock before the key goes ([lock]).
-     */
+    /** Told about every lock before the key goes ([lock]). */
     val pairing: PairingModel = PairingModel.forApplication(
         application,
         viewModelScope,
         vault = { itemsModel.items },
         countAttachments = { item, found -> itemsModel.attachments(item) { found(it.size) } },
+        onUse = idle::used,
     )
 
-    // ── Where the owner is ──────────────────────────────────────────────────
-
-    /**
-     * The screens on top of the list, oldest first.
-     *
-     * Held here rather than in the composition because Back has to be answered in one place and
-     * because a rotation must not throw the owner out of an entry — and cleared by [lock] and
-     * by starting over, because where somebody was is a fact about an open vault.
-     *
-     * A route names an entry by its identifier and nothing else. Nothing typed and nothing
-     * secret lives here: what an open editor holds is [ItemsModel]'s draft, let go of the moment
-     * the editor leaves this stack ([settle]) and when the vault locks, so a half-written
-     * password never outlives the key.
-     */
+    /** The screens on top of the list, oldest first. Nothing typed or secret in it, and cleared by [lock]. */
     private val stack = mutableStateListOf<Route>()
 
-    /** What to draw: the list, or whatever is on top of it. */
     val route: Route get() = stack.lastOrNull() ?: Route.Vault
 
-    /** True while there is somewhere to go back to. */
     val canGoBack: Boolean get() = stack.isNotEmpty()
 
-    /**
-     * Opens [route]. Here and in [back] the failure on screen goes (R-FLOW-10): it is about the
-     * screen it was said on, and carried to the next a sentence about a passphrase change would
-     * sit over the list as if the list had failed. One the lock screen shows is said after the
-     * lock, which moves neither way.
-     */
+    /** Here and in [back] the failure on screen goes: it is about the screen it was said on (R-FLOW-10). */
     fun open(route: Route) {
         lastFailure.clear()
         // An editor is open once: asked for again, it comes to the front with what is in it.
@@ -167,7 +144,7 @@ class AppModel @JvmOverloads constructor(
         settle()
     }
 
-    /** Goes back one screen. False when there is nowhere to go, which Back then means literally. */
+    /** False when there is nowhere to go back to. */
     fun back(): Boolean {
         if (stack.isEmpty()) return false
         lastFailure.clear()
@@ -176,10 +153,7 @@ class AppModel @JvmOverloads constructor(
         return true
     }
 
-    /**
-     * An editor no longer on the stack has closed, by Save, Discard or Back alike (R-FLOW-12). Without
-     * the settings on it, nobody waits for the backup that was picked there (R-IMPORT-07).
-     */
+    /** Lets go of the drafts of editors that left the stack, and of a picked backup once the settings did. */
     private fun settle() {
         backToSettings = false
         if (Route.Settings !in stack) settingsModel.discardImport()
@@ -189,19 +163,22 @@ class AppModel @JvmOverloads constructor(
         )
     }
 
-    /** See [VaultAccess.awaitingPicker]. */
+    /** The owner did something on this phone. */
+    fun used() {
+        idle.used()
+        pairing.ownerIsHere()
+    }
+
     val awaitingPicker: Boolean get() = access.awaitingPicker
 
-    /**
-     * The Lock button (R-CLIPBOARD-02). A copied secret is taken back first, if the clipboard still
-     * holds it: a tap means this application has focus, so the check is exact and nobody
-     * else's clip is touched. [lock] alone leaves the clipboard to its timer, because it also
-     * runs when the owner leaves for the application the secret was copied for.
-     */
+    /** The Lock button. A tap means this application has focus, so only our own secret is taken off the clipboard. */
     fun lockByOwner() {
         clipboard.clearIfStillOurs()
         lock()
     }
+
+    /** Touched again after another application, which in split screen leaves the vault open. */
+    fun returned() = itemsModel.refresh()
 
     /** The application is going off the screen; [lock] follows once it is gone. */
     fun leaving() {
@@ -209,22 +186,18 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun lock() {
-        // First, while there is still a session to speak through: the desktop is told to
-        // forget what it was shown, and the link ends. A paired desktop must not outlive
-        // the key any more than an export does.
+        // First, while there is still a session: the desktop is told to forget what it was shown.
         pairing.vaultLocked()
-        // What each feature holds of the open vault — the entries, an export, a half-agreed
-        // import — is let go of on the holder's lock event, before the key goes.
+        idle.stop()
         sessions.lock()
+        unlockModel.ownerLeft()
         lastFailure.clear()
-        // Where the owner was is a fact about an open vault. It goes with the key: coming back
-        // to a locked vault and unlocking it lands on the list, not on the entry that was open
-        // when somebody else picked the phone up. [backToSettings] is the one exception.
         stack.clear()
         closed()
     }
 
     private fun onOpened() {
+        idle.start()
         itemsModel.reload {
             phase = Phase.Unlocked
             if (sessions.session?.openedFromCopy == true) {
@@ -237,22 +210,20 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    /** There is nothing to unlock before the first vault, or after starting over (R-FLOW-28). */
     private fun closed() {
         phase = if (sessions.vaultExists) Phase.Locked else Phase.Empty
         if (phase == Phase.Empty) backToSettings = false
     }
 
-    /** The activity is gone for good, not merely stopped: nothing should be left dialling. */
     override fun onCleared() {
         itemsModel.editors.keep(emptySet())
         pairing.disconnect()
     }
 }
 
-/** The logo bundle `tools/brands` writes to core/design/brands, which the build adds to the assets. */
+/** The logo bundle, which the build adds to the assets. */
 internal fun Context.brandBundle(): String = assets.open("brands.tsv").use { it.readBytes().decodeToString() }
 
-/** Said by whichever screen opened the vault, because opening it repairs the file (R-VAULT-19). */
+/** Said by whichever screen opened the vault: opening repairs the file, so the next one finds no damage. */
 internal const val OpenedFromCopy =
     "The vault's file was damaged, so its second copy was opened. Make a new backup to be safe."

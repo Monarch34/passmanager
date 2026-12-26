@@ -28,16 +28,8 @@ import com.passmanager.design.Palette
 import com.passmanager.design.TypeScale
 
 /**
- * The phone's theme, built from the tokens the desktop reads as well (ADR-0002).
- *
- * Every role is set, not thirteen of them. Material fills an unset role from its own baseline
- * palette, and those defaults are purple: the add button, every switch and every dialog were
- * drawing in a colour this product does not own, because nobody had named a value for them.
- * An unset role is not a neutral choice; it is somebody else's.
- *
- * Dynamic colour is deliberately not used. A password manager whose category tints and warning
- * states are re-tinted from the wallpaper loses the one thing those colours are for, which is
- * telling one kind of entry from another at a glance.
+ * Every role is set: Material fills an unset one from its own purple palette. No dynamic colour: the
+ * wallpaper would re-tint colours that carry meaning.
  */
 private fun scheme(dark: Boolean) = if (dark) {
     darkColorScheme(
@@ -122,18 +114,8 @@ private fun scheme(dark: Boolean) = if (dark) {
 private fun color(argb: Long) = Color(argb)
 
 /**
- * The product's type, bundled.
- *
- * Four static faces rather than a variable font, and four rather than three: Android 12's
- * 'Bold text' setting adds 300 to every weight a screen asks for, so a phone in that mode asks
- * for 700 where this file says 400. With the Bold face present the hierarchy survives it; with
- * only three it collapses onto whichever face is heaviest.
- *
- * Not `FontFamily.Default`: on a Samsung the default family is whatever the owner chose in the
- * system font picker, so the phone would stop matching the pictures this repository reviews.
- * Not a downloadable font either — that is a network request from the lock screen of a password
- * manager. The files are in the package, pinned by sha256, and proven to load by
- * `BundledFilesTest`.
+ * Bundled, because `FontFamily.Default` is whatever a Samsung's owner picked and a downloadable font is a
+ * network request. Bold is needed: Android's "Bold text" setting adds 300 to every weight.
  */
 private val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
@@ -143,11 +125,8 @@ private val Inter = FontFamily(
 )
 
 /**
- * The shared type scale, as Material's fifteen roles.
- *
- * A sentence that needs several lines gets lines of about the same length: each filled to its end,
- * the last was often left with one word (R-FLOW-36). Not `bodyLarge`, which is what a field is
- * typed in: there every key would move the words already on the lines above.
+ * Several lines are made about equally long (R-FLOW-36), except in `bodyLarge`, which fields are typed in:
+ * there every key would move the words on the lines above.
  */
 private fun typography(): Typography {
     fun style(scale: TypeScale.Style, lines: LineBreak = LineBreak.Heading) = TextStyle(
@@ -177,33 +156,20 @@ private fun typography(): Typography {
     )
 }
 
-/**
- * Anything read character by character — a password, a code, a card number — in the platform's
- * monospace, whatever family the rest of the screen uses.
- *
- * A proportional face makes `l` and `1` hard to tell apart, which matters when the value is
- * being typed into another machine; a fixed advance also keeps a masked field from resizing as
- * characters arrive.
- */
+/** For what is read character by character: a proportional face makes `l` and `1` hard to tell apart. */
 val CodeStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = TypeScale.code.sizeSp.sp,
     lineHeight = TypeScale.code.lineHeightSp.sp,
     letterSpacing = (TypeScale.code.letterSpacingCentiSp / 100f).sp,
-    // Left to right whatever the phone's language is. A code, a card number or a SAS is a
-    // sequence to be copied character by character; under a right-to-left locale the bidi
-    // algorithm would reorder the runs on screen and the owner would read out a different
-    // number from the one the desktop is waiting for.
+    // Left to right in every language: a right-to-left one would reorder the runs of a code on screen.
     textDirection = TextDirection.Ltr,
 )
 
-/** What keeps a secret back in the field it is typed in, one for each character. */
+/** Drawn in place of each character of a hidden secret in a field. */
 const val HiddenMark = '●'
 
-/**
- * A row of [HiddenMark]s, each as large as a dot that keeps a secret back on its entry's page
- * ([Metrics.Mask]); the platform's monospace draws a bullet half that size.
- */
+/** A row of [HiddenMark]s, each as large as a dot of [Metrics.Mask]. */
 val HiddenStyle = CodeStyle.copy(
     fontFamily = Inter,
     fontSize = 10.7.sp,
@@ -212,7 +178,6 @@ val HiddenStyle = CodeStyle.copy(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
-/** [CodeStyle] at the size a pairing code is read across a desk. */
 val CodeLargeStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = TypeScale.codeLarge.sizeSp.sp,
@@ -223,12 +188,8 @@ val CodeLargeStyle = TextStyle(
 )
 
 /**
- * This style as it is drawn at the default text size, whatever size the reader has chosen.
- *
- * Only for letters that are part of a small drawing of fixed size: the type on a file's tile, the
- * brand on a card plate. The drawing keeps its size when the text grows, so letters that grew with
- * it would break onto a second line or be cut off at its edge. The row beside the drawing carries
- * what a reader needs at the reader's own size: the file's name, the card's title and last four.
+ * This style at the default text size, whatever the reader has chosen. Only for letters inside a drawing of
+ * fixed size, when what they say is also beside it at the reader's size.
  */
 @Composable
 fun TextStyle.atDrawingSize(): TextStyle {
@@ -248,9 +209,6 @@ fun PassManagerTheme(
     dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    // Nothing here touches the window. `enableEdgeToEdge()` in the activity already fits the
-    // system bars and picks contrasting icons from the same system dark-mode setting this
-    // composable reads.
     MaterialTheme(
         colorScheme = scheme(dark),
         typography = typography(),
@@ -259,37 +217,23 @@ fun PassManagerTheme(
     )
 }
 
-// ── The shapes the design names directly ────────────────────────────────────
-// Material's shape roles exist so a component library can style itself. These are the sizes the
-// design speaks in, and a screen that wants "the card radius" should say so rather than reach
-// for whichever Material role happens to equal it today. Both come from one token set.
-
-/** The grouped block every screen builds its content out of. */
 val CardShape = RoundedCornerShape(Metrics.Radius.CARD.dp)
 
-/** Tighter than a card, so a field inside one still reads as a field. */
 val FieldShape = RoundedCornerShape(Metrics.Radius.FIELD.dp)
 
-/** Anything whose ends are fully round: a badge, a dot, a circular action. */
 val PillShape = RoundedCornerShape(Metrics.Radius.PILL.dp)
 
-/** A button, and the search field: as round as a field, so a form reads as one block. */
 val ButtonShape = RoundedCornerShape(Metrics.Radius.BUTTON.dp)
 
-/** Category filter chips — square-ish, so they do not compete with the pill buttons. */
 val ChipShape = RoundedCornerShape(Metrics.Radius.CHIP.dp)
 
-/** The tile that carries a kind's glyph, and the larger one at the top of an entry. */
 val TileShape = RoundedCornerShape(Metrics.Radius.TILE.dp)
 val TileHeroShape = RoundedCornerShape(Metrics.Radius.TILE_HERO.dp)
 
-/** A sheet that rises from the bottom of the window. */
 val SheetShape = RoundedCornerShape(topStart = Metrics.Radius.SHEET.dp, topEnd = Metrics.Radius.SHEET.dp)
 
-/** The one raised action. */
 val FabShape = RoundedCornerShape(Metrics.Radius.FAB.dp)
 
-/** What Material reaches for when a component is not given a shape of its own. */
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(Metrics.Radius.CHIP.dp),
     small = RoundedCornerShape(Metrics.Radius.FIELD.dp),

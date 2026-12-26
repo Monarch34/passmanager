@@ -5,10 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * A card number is checked against the plastic in somebody's hand, so it has to be grouped the
- * way the plastic is. These are the cases that differ.
- */
 class CardNumberTest {
 
     @Test
@@ -19,7 +15,7 @@ class CardNumberTest {
     @Test
     fun `an amex is four then six then five - from its first digit and not only its length`() {
         assertEquals(listOf("3742", "454554", "00126"), CardNumber.groups("374245455400126"))
-        // Half-typed, so the length says nothing yet: the leading 3 has to be enough.
+        // Half-typed: the leading 3 has to be enough.
         assertEquals(listOf("3742", "4545"), CardNumber.groups("37424545"))
     }
 

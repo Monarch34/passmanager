@@ -17,7 +17,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The pages in front of the local safe, filled in as a person fills them in. */
 class GateScreensTest {
 
     private val safe = Fixtures.holder()
@@ -43,7 +42,7 @@ class GateScreensTest {
         PressedScreen(200, 40) { PrimaryButton("Unlock", {}, Modifier.fillMaxWidth(), busy = "Unlocking…") }.use {
             assertTrue(it.showsWhole("Unlocking…"))
             val button = it.draw().toComposeImageBitmap().toPixelMap()
-            // Away from the corners, where the page shows.
+            // Away from the rounded corners, where the page shows.
             val light = (20 until 180).map { x -> button[x, 20].luminance() }
             val contrast = (light.max() + 0.05f) / (light.min() + 0.05f)
             assertTrue(contrast >= 4.5f, "it is read at $contrast:1")

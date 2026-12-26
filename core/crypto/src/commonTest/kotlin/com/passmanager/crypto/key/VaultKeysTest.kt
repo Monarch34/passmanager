@@ -9,13 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
-/**
- * The two-key model.
- *
- * Cheap parameters throughout: what is under test is the wrapping, not Argon2, and Argon2
- * has its own vectors. Using the shipped cost here would add seconds to every run on every
- * target to re-derive a key that is already proven correct.
- */
+/** Cheap parameters: what is under test is the wrapping, not Argon2. */
 class VaultKeysTest {
 
     private val cheap = Argon2Parameters(memoryKib = 32, iterations = 1, parallelism = 1)
@@ -42,11 +36,6 @@ class VaultKeysTest {
         assertNull(VaultKeys.unwrap(wrong, wrapped))
     }
 
-    /**
-     * The salt is what stops one derivation being reusable against another vault. The same
-     * passphrase under a different salt has to produce a different key, or every vault in a
-     * stolen backup falls to one guess.
-     */
     @Test
     fun `the same passphrase under a different salt is a different key`() {
         val passphrase = Secret.ofUtf8("open sesame")
@@ -55,11 +44,6 @@ class VaultKeysTest {
         assertNotEquals(first.toByteArray().toHex(), second.toByteArray().toHex())
     }
 
-    /**
-     * Rewrapping is what a passphrase change does, and it happens with the vault untouched.
-     * Two wrappings of one key must differ — a repeated nonce under a repeated key is the
-     * one failure GCM does not survive — while both still yield the same key.
-     */
     @Test
     fun `rewrapping the same key never repeats a nonce`() {
         val vaultKey = VaultKeys.generateVaultKey()
@@ -78,10 +62,6 @@ class VaultKeysTest {
         assertNull(VaultKeys.unwrap(new, underOld), "the old wrapping under the new key")
     }
 
-    /**
-     * Two unlock paths, one vault key: this is the shape biometric unlock takes, and the
-     * reason the passphrase does not encrypt the contents directly.
-     */
     @Test
     fun `one vault key can be wrapped under two independent keys`() {
         val vaultKey = VaultKeys.generateVaultKey()
@@ -96,10 +76,6 @@ class VaultKeysTest {
         assertNull(VaultKeys.unwrap(fromPassphrase, b), "one path unwrapping the other's blob")
     }
 
-    /**
-     * The wrapping is bound to its purpose, so a blob sealed under the same key for anything
-     * else cannot be read back as a vault key.
-     */
     @Test
     fun `a blob sealed without the wrap context does not unwrap`() {
         val kek = VaultKeys.generateVaultKey()

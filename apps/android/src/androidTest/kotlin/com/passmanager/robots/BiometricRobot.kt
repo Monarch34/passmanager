@@ -33,9 +33,6 @@ private val EnrolActionButtons: Pattern =
 private val FingerprintChooser: Pattern =
     Pattern.compile("(?i)^(fingerprint|fingerprint unlock)$")
 
-/**
- * Drives AOSP biometric enrolment and the system BiometricPrompt outside the app window (ADR-0008 §4a).
- */
 class BiometricRobot(
     private val context: Context = ApplicationProvider.getApplicationContext(),
     private val device: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()),

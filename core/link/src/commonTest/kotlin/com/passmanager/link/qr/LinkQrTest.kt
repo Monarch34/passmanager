@@ -112,9 +112,9 @@ class LinkQrTest {
     fun `R-LINK-10 the phone accepts a computer's name when it is ordinary Korean`() {
         val korean = listOf(
             "서재컴퓨터",
-            // The same first syllables taken apart into letters, as macOS stores a name.
+            // Syllables taken apart into letters, as macOS stores a name.
             "\u1109\u1165\u110C\u1162",
-            // Single letters, the neighbours of U+3164 and of U+FFA0.
+            // The neighbours of the fillers U+3164 and U+FFA0.
             "\u314B\u314B\u3163",
             "\uFFA1\uFFC2",
         )
@@ -128,7 +128,7 @@ class LinkQrTest {
 
     @Test
     fun `R-LINK-10 the phone accepts a computer's name when every character in it can be seen`() {
-        // What a released desktop, which strips only control characters, may already be sending.
+        // Released desktops strip only control characters, so these are already being sent.
         val honest = listOf("HOME-PC", "Ev-dizüstü", "書斎のPC", "مكتب", "pc-\uD83D\uDE80", "pc\u2764\uFE0F", "pc\u260E\uFE0E", "home\u00A0pc")
         assertEquals(emptyList(), honest.filter { qr(name = it).validate(now) != null })
     }
@@ -153,9 +153,9 @@ class LinkQrTest {
 
     @Test
     fun `two clocks that disagree a little do not refuse a fresh QR`() {
-        // The desktop stamps now + 300 by its own clock; a phone running behind sees more than 300.
+        // A phone running behind sees more than the full lifetime left.
         assertNull(qr(exp = now + LinkQr.MaxLifetimeSeconds + LinkQr.ClockSkewSeconds).validate(now))
-        // And a phone running ahead sees a QR that is still on the desktop's screen as just expired.
+        // A phone running ahead sees a QR still on screen as just expired.
         assertNull(qr(exp = now - LinkQr.ClockSkewSeconds).validate(now))
     }
 

@@ -1,19 +1,10 @@
-// ADR-0016, R-SUPPLY-03: the `sbom` task. An application applies this file and names the
-// configuration that goes into what it ships:
+// The `sbom` task (ADR-0016). An application names the configuration it ships and applies this file:
 //
 //     extra["sbomClasspath"] = "releaseRuntimeClasspath"
+//     extra["sbomVersion"] = "1.2.3"
 //     apply(from = rootProject.file("gradle/sbom.gradle.kts"))
 //
-// It writes build/sbom/<project>.cdx.json in CycloneDX 1.5: every third-party library on that
-// classpath with its version, package URL and the SHA-256 of the very file the build packs.
-// The project's own modules (core/*) are the application, not a supply; they are not listed.
-//
-// Tied to ADR-0009's record twice: the task refuses to run unless dependency verification is
-// strict, so every file it hashes has passed the record's SHA-256 or signature; and where the
-// record names a SHA-256 for that file, the computed one must be among them. Most libraries
-// are signed and recorded by key only, so a missing SHA-256 is not itself a failure.
-//
-// A script plugin rather than the CycloneDX plugin: no new build dependency (ADR-0016 D1).
+// A library the verification record knows only by its signing key has no SHA-256 there to compare.
 // No timestamp and sorted components, so the same build gives the same bytes.
 
 import java.security.MessageDigest
@@ -27,7 +18,6 @@ abstract class Sbom : DefaultTask() {
     @get:Internal
     abstract val artifacts: SetProperty<ResolvedArtifactResult>
 
-    /** What the hash depends on: each artifact's coordinates, read once at execution. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val files: ConfigurableFileCollection
@@ -103,7 +93,6 @@ abstract class Sbom : DefaultTask() {
         append("}\n")
     }
 
-    /** Maven coordinates, versions and file names hold no character JSON must escape but these. */
     private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private fun sha256(file: java.io.File): String {
@@ -119,7 +108,7 @@ abstract class Sbom : DefaultTask() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** (group:name, version, file name) to the SHA-256 values the record holds for that file. */
+    /** (group:name, version, file name) to every SHA-256 the record holds for that file. */
     private fun recordedSha256(file: java.io.File): Map<Triple<String, String, String>, Set<String>> {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -152,8 +141,7 @@ val sbomVersion = extra["sbomVersion"] as String
 tasks.register<Sbom>("sbom") {
     group = "verification"
     description = "Lists every third-party library this application ships (CycloneDX 1.5, ADR-0016)."
-    // Only external modules: the project's own are built, not supplied, and resolving them
-    // here would build them for nothing.
+    // External modules only: the project's own are not a supply, and resolving them would build them.
     val external = configurations.named(sbomClasspath).map { configuration ->
         configuration.incoming.artifactView { componentFilter { it is ModuleComponentIdentifier } }.artifacts
     }

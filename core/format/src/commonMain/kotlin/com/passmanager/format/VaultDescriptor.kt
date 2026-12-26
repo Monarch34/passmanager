@@ -4,58 +4,27 @@ import com.passmanager.crypto.kdf.Argon2Parameters
 import com.passmanager.crypto.key.VaultKeys
 
 /**
- * The 31 bytes at the front of a vault: everything a reader needs before it has a key, and
- * nothing else.
+ * The 31 bytes at the front of a vault, and verbatim the body's associated data:
+ * `magic[4] || container u8 || schema u16 || minSchema u16 || iterations u8 || parallelism u8 ||
+ * memoryKib u32 || salt[16]`, big-endian.
  *
- * ### Why fixed-width rather than the JSON header version 1 used
- *
- * This is the only region an attacker can edit freely, and the only region parsed before
- * any authentication tag has been checked. Fixed offsets make that parse four integer reads
- * instead of a schema, put the version at a known offset so a future container revision can
- * change everything after it while every shipped reader still says something true, and make
- * the associated data a constant byte range rather than "the first 6 + N bytes".
- *
- * It also removes a hazard this project has already been bitten by: version 1's iOS writer
- * was not byte-stable across Xcode releases, because Foundation's `.sortedKeys` changed its
- * collation between 16.2 and 16.4 and the header's key order changed with it. Associated
- * data that is a raw slice of a fixed layout cannot be affected by any serialiser.
- *
- * ### The bounds are the denial-of-service gate
- *
- * They are not decoration and they are not `core:crypto`'s job. [Argon2Parameters] bounds
- * only what Argon2 itself requires — parallelism, at least one pass, and memory at least
- * `8 * parallelism` — because it is a general implementation and a caller may legitimately
- * ask for a great deal of memory. Nothing in it stops a *file* asking for four gibibytes,
- * and a reader that constructed parameters straight from a header would allocate that
- * before one byte had been authenticated.
- *
- * So the ceiling lives here, where the untrusted bytes are, and [parse] performs no
- * derivation at all: it returns a validated descriptor, and deriving a key is a separate
- * step that can only be reached with one in hand.
+ * Anyone can edit them and they are parsed before any tag is checked, so [parse] bounds the
+ * derivation's cost: [Argon2Parameters] alone would let a file ask for gigabytes.
  */
 public class VaultDescriptor internal constructor(
-    /** Framing and cryptographic rules. A reader refuses one it does not know. */
+    /** The framing and crypto rules. A reader refuses one it does not know. */
     public val container: Int,
-    /** What the body means. Gates nothing; it is what a reader reports and a fixture pins. */
+    /** What the body means. Only reported; [minSchema] is what decides. */
     public val schema: Int,
     /**
-     * The lowest reader allowed to open this file.
-     *
-     * The load-bearing one. Without it the only safe rule is "refuse any schema I do not
-     * know", which would mean the desktop client could never add a field — nothing forces a
-     * phone to update, and there is no sync to update it through. With it, a field that may
-     * safely be ignored ships without moving this number, and a field that must not be
-     * ignored moves it and older readers step aside cleanly.
+     * The lowest reader allowed to open this file. A field that older readers may ignore leaves it
+     * alone; one they must not ignore raises it.
      */
     public val minSchema: Int,
     public val kdf: Argon2Parameters,
     public val salt: ByteArray,
 ) {
 
-    /**
-     * The exact bytes this descriptor occupies, which are also the body's associated data.
-     * Returned as a copy so a caller cannot edit the array a tag was computed over.
-     */
     /** This descriptor, declaring body schema [schema] at least. */
     internal fun writtenAtLeastAs(schema: Int): VaultDescriptor =
         if (this.schema >= schema) this
@@ -75,56 +44,32 @@ public class VaultDescriptor internal constructor(
     }
 
     public companion object {
-        /** Never changes, across every future version. */
+        /** Never changes, in any version. */
         public val Magic: ByteArray = byteArrayOf('P'.code.toByte(), 'M'.code.toByte(), 'V'.code.toByte(), '2'.code.toByte())
 
         public const val Size: Int = 31
 
-        /** The framing and crypto rules this code implements. */
         public const val Container: Int = 1
 
-        /**
-         * The body schema this code writes, and the highest it understands. 2 added the
-         * body's `generation` (ADR-0014).
-         */
+        /** The schema this code writes, and the highest it understands. 2 added `generation`. */
         public const val Schema: Int = 2
 
-        /**
-         * The lowest reader allowed to open what this code writes. Still 1: a schema-1 reader
-         * ignores `generation` and keeps it as an unknown member, so it reads and re-saves a
-         * schema-2 file intact. It only fails to count the write, which a newer reader then
-         * sees as no write at all, never as an older copy.
-         */
+        /** Still 1: a schema-1 reader keeps `generation` as an unknown member and re-saves it intact. */
         public const val MinSchema: Int = 1
 
-        // ── The gate ────────────────────────────────────────────────────────────
-        // A floor as well as a ceiling: a file demanding one kibibyte of memory would
-        // derive instantly, which is the same attack from the other end — a vault whose
-        // recorded cost is a fiction.
+        // The floor stops a file whose cost is a fiction; the ceiling, one that exhausts memory.
         public const val MinMemoryKib: Int = 8_192
         public const val MaxMemoryKib: Int = 262_144
         public const val MinIterations: Int = 1
         public const val MaxIterations: Int = 16
         public const val MinParallelism: Int = 1
 
-        /**
-         * Headroom, not compatibility. Every vault this project writes uses one lane,
-         * because lanes are computed sequentially here and so cost the user exactly what
-         * one does while letting an attacker with real threads finish sooner. Accepting a
-         * range costs nothing — Argon2 divides its memory among lanes rather than
-         * multiplying it — and leaves room for a future writer that does run them in
-         * parallel.
-         */
+        /** Headroom: every vault written here uses one lane. */
         public const val MaxParallelism: Int = 8
 
-        /**
-         * Reads and validates. Performs no key derivation, so the bounds above cannot be
-         * bypassed by a caller that forgets to check them.
-         */
+        /** Derives nothing: a key can only be derived from a descriptor that passed these bounds. */
         internal fun parse(bytes: ByteArray): DescriptorParse {
-            // The magic is checked before the length. A short arbitrary file is not a
-            // truncated vault, and saying so would send someone looking for corruption in a
-            // file that was never a vault at all.
+            // Magic before length: a short foreign file is not a damaged vault.
             if (!bytes.has(0, Magic.size)) return DescriptorParse.NotAVault
             for (i in Magic.indices) {
                 if (bytes[i] != Magic[i]) return DescriptorParse.NotAVault
@@ -136,8 +81,7 @@ public class VaultDescriptor internal constructor(
             val container = bytes.u8(4)
             val schema = bytes.u16(5)
             val minSchema = bytes.u16(7)
-            // Checked before anything else is trusted: an unknown container means the rest
-            // of this layout is not known to mean what it appears to mean.
+            // First: under an unknown container the other fields may mean something else.
             if (container != Container || minSchema > Schema) {
                 return DescriptorParse.Unsupported(container, schema, minSchema)
             }

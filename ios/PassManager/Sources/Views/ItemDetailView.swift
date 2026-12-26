@@ -62,21 +62,13 @@ struct ItemDetailView: View {
         }
     }
 
-    /// The other entries this one is connected to.
-    ///
-    /// A bank names its cards, so it lists them. A card names nothing — the link is
-    /// deliberately one-sided so that making or breaking it touches a single item — but the
-    /// connection is still worth seeing from the card, so it is derived by asking which banks
-    /// name this one. Reading the relationship backwards is free; only writing it would need
-    /// a second half that could disagree.
+    /// A bank's cards, or the banks that name this card: only the bank stores the link.
     @ViewBuilder
     private var relatedItems: some View {
         let related: [VaultItem] = {
             switch item.payload {
             case let bank as ItemPayloadBank:
-                // Identifiers that resolve to nothing are skipped rather than drawn as a
-                // broken row. A card deleted elsewhere leaves its bank dangling, which is
-                // expected and is nobody's error to report.
+                // A card deleted elsewhere leaves its identifier here; it is skipped.
                 return bank.cardIds.compactMap { id in session.items.first { $0.id == id } }
             case is ItemPayloadCard:
                 return session.items.filter { other in
@@ -118,12 +110,6 @@ struct ItemDetailView: View {
         }
     }
 
-    /// The passwords this account used to have.
-    ///
-    /// Shown because the only reason to keep them is to answer "have I used this one
-    /// before", which cannot be answered by a list nobody can read. Hidden by default like
-    /// every other secret here — an old password is still a password, and on most accounts
-    /// it is one its owner reused somewhere else.
     @ViewBuilder
     private var previousPasswords: some View {
         let history = (item.payload as? ItemPayloadBank)?.previousPasswords ?? []
@@ -179,9 +165,6 @@ struct ItemDetailView: View {
                             AttachmentThumbnail(attachment: attachment)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(attachment.filename.isEmpty ? "Attachment" : attachment.filename)
-                                    // Coloured because the row opens it. Nothing else on this
-                                    // screen is tappable in the same way, so the affordance
-                                    // has to come from somewhere.
                                     .foregroundStyle(Palette.primary)
                                 Text(readableSize(attachment.size))
                                     .font(.footnote)
@@ -214,7 +197,6 @@ struct ItemDetailView: View {
         }
     }
 
-    /// Sizes as a person reads them, not as a machine stores them.
     private func readableSize(_ bytes: Int64) -> String {
         if bytes < 1024 { return "\(bytes) bytes" }
         if bytes < 1024 * 1024 { return "\(bytes / 1024) KB" }
@@ -266,11 +248,7 @@ struct ItemDetailView: View {
     }
 }
 
-/// The picture in an attachment's row, when it has one.
-///
-/// Decoded from the header, which is already in hand — the attachment itself stays sealed.
-/// Anything without one gets a placeholder rather than a shifting layout, because a list where
-/// some rows are taller than others reads as broken.
+/// Drawn from the header; the attachment itself stays sealed.
 private struct AttachmentThumbnail: View {
     let attachment: Attachment
 
@@ -298,13 +276,11 @@ private struct AttachmentThumbnail: View {
     }
 }
 
-/// What `fullScreenCover(item:)` needs and a Kotlin class cannot be: identifiable.
 private struct Viewed: Identifiable {
     let attachment: Attachment
     var id: String { attachment.id }
 }
 
-/// A field, and whether it is the kind that should be hidden until asked for.
 struct Field {
     let label: String
     let value: String
@@ -318,8 +294,7 @@ struct Field {
 
     init(_ label: String, _ value: SecretText) {
         self.label = label
-        // Revealed at the moment of display and not stored beyond this view's lifetime.
-        // The type is what keeps that decision visible; SwiftUI needs a String to draw.
+        // SwiftUI needs a String to draw; it lives as long as this view.
         self.value = value.revealed()
         self.secret = true
     }
@@ -366,9 +341,7 @@ struct FieldRow: View {
         return String(repeating: "•", count: min(field.value.count, 12))
     }
 
-    /// The clipboard is shared with every other app on the device, so a copied secret is
-    /// marked sensitive — which keeps it out of the system's clipboard preview — and
-    /// expires on its own rather than waiting to be overwritten.
+    /// A copied secret stays on this device and expires after 45 seconds.
     private func copy() {
         if field.secret {
             UIPasteboard.general.setItems(
