@@ -33,6 +33,7 @@ Download the files from [Releases](../../releases/latest).
 |---|---|---|
 | **Phone** | Android 12 or newer | `PassManager-<version>.apk` |
 | **Computer** (optional) | Fedora or another RPM-based Linux, x86-64 | `passmanager-desktop-<version>-1.x86_64.rpm` |
+| | Debian 12, Ubuntu 24.04 or newer, x86-64 | `passmanager-desktop_<version>-1_amd64.deb` |
 
 ### On the phone
 
@@ -50,11 +51,11 @@ Download the files from [Releases](../../releases/latest).
 ### On the computer
 
 ```bash
-sudo dnf install ./passmanager-desktop-*.rpm
+sudo dnf install ./passmanager-desktop-*.rpm         # Fedora
+sudo apt install ./passmanager-desktop_*_amd64.deb  # Debian, Ubuntu
 ```
 
-Then open **PassManager** from the applications menu. For Debian and Ubuntu you can
-[build the package yourself](#build-it-yourself); there is no Windows or macOS version yet.
+Then open **PassManager** from the applications menu. There is no Windows or macOS version yet.
 
 ### Updating
 
